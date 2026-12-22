@@ -128,7 +128,8 @@ services:
     # Set here and not in the image, so that either can be updated first. Docker
     # lets any user bind port 80 inside a container.
     user: nginx
-    tmpfs: ['/run', '/var/cache/nginx']
+    # A tmpfs takes the mode of the directory it covers: here, writable by root only.
+    tmpfs: ['/run:mode=1777', '/var/cache/nginx:mode=1777']
     mem_limit: 256m
     image: ${IMAGE_WEB:?IMAGE_WEB is required, see .env.example}:${TAG:-latest}
     restart: unless-stopped
