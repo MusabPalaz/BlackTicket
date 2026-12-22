@@ -1,0 +1,180 @@
+# Builds the bundle a customer installs from, tries it, and leaves it on GitHub
+# as a draft release. Pushing a tag like v1.2.0 starts it; nothing is public
+# until somebody publishes the draft.
+#
+# A pull request that touches the deployment runs everything but the last job.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths:
+      - 'docker/**'
+      - '.github/scripts/**'
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0' }}
+  INSTALL_DIR: /tmp/blackticket
+
+jobs:
+  bundle:
+    name: Build the bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is on main
+        # main only takes what passed CI; a tag can be put on anything.
+        if: github.ref_type == 'tag'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$VERSION is not on main."
+            exit 1
+          fi
+
+      - name: Build the images
+        run: |
+          docker build -f docker/Dockerfile.api -t "blackticket/api:$VERSION" .
+          docker build -f docker/Dockerfile.web -t "blackticket/web:$VERSION" .
+          docker pull -q postgres:16-alpine
+          docker pull -q caddy:2-alpine
+
+      - name: Package them
+        run: |
+          pwsh docker/package.ps1 -Version "$VERSION" -Offline -OutDir "$PWD/dist"
+          cd dist
+          sha256sum -- *.zip > SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle
+          path: dist/
+          if-no-files-found: error
+          # The images inside are compressed already.
+          compression-level: 0
+          retention-days: 3
+
+  # Both on machines that have never seen the images, so that whatever the
+  # bundle lacks is missing here as well.
+  install:
+    name: Install from the bundle
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle
+          path: dist
+
+      - name: Follow the guide
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          unzip -q dist/*.zip -d "$INSTALL_DIR"
+          cd "$INSTALL_DIR"
+          bash "$GITHUB_WORKSPACE/.github/scripts/new-install.sh"
+          for f in images/*.tar; do docker load -i "$f"; done
+          # A server without internet access could not pull what is missing.
+          docker compose up -d --pull never
+          SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          export SEED_ADMIN_PASSWORD
+          docker compose run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
+          bash "$GITHUB_WORKSPACE/.github/scripts/check-stack.sh"
+
+      - name: Stack log
+        if: failure()
+        run: cd "$INSTALL_DIR" && docker compose ps -a && docker compose logs --tail 100
+
+  update:
+    name: Update the previous release
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle
+          path: dist
+
+      - name: Install the previous release
+        run: |
+          # Bundles from before this workflow were not tagged. This commit of
+          # October 2026 is the last one whose message speaks of one, v1.1.0.
+          if ! previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null); then
+            git tag v1.1.0 6b3ce82
+            previous=v1.1.0
+          fi
+          echo "Updating from $previous to $VERSION"
+          git worktree add -q /tmp/previous "$previous"
+          docker build -q -f /tmp/previous/docker/Dockerfile.api -t "blackticket/api:$previous" /tmp/previous
+          docker build -q -f /tmp/previous/docker/Dockerfile.web -t "blackticket/web:$previous" /tmp/previous
+
+          mkdir "$INSTALL_DIR"
+          cp /tmp/previous/docker/{compose.yml,Caddyfile,update.sh,.env.example} "$INSTALL_DIR"
+          cd "$INSTALL_DIR"
+          sed -i "s|^TAG=.*|TAG=$previous|; s|^IMAGE_API=.*|IMAGE_API=blackticket/api|; s|^IMAGE_WEB=.*|IMAGE_WEB=blackticket/web|" .env.example
+          bash "$GITHUB_WORKSPACE/.github/scripts/new-install.sh"
+          docker compose up -d
+          SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          echo "SEED_ADMIN_PASSWORD=$SEED_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          export SEED_ADMIN_PASSWORD
+          docker compose run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
+          bash "$GITHUB_WORKSPACE/.github/scripts/check-stack.sh"
+
+      - name: Update it as the guide says
+        run: |
+          # Over the old files, which keeps .env, certs/ and backups/.
+          unzip -q -o dist/*.zip -d "$INSTALL_DIR"
+          cd "$INSTALL_DIR"
+          sh update.sh
+          # The same administrator signs in, so the data came along.
+          bash "$GITHUB_WORKSPACE/.github/scripts/check-stack.sh"
+          ls -l backups
+          running=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q api)" "$(docker compose ps -q web)")
+          echo "$running"
+          [ "$running" = "blackticket/api:$VERSION"$'\n'"blackticket/web:$VERSION" ]
+
+      - name: Stack log
+        if: failure()
+        run: cd "$INSTALL_DIR" && docker compose ps -a && docker compose logs --tail 100
+
+  draft:
+    name: Draft the release
+    needs: [install, update]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle
+          path: dist
+      - run: gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

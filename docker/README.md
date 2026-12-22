@@ -204,7 +204,28 @@ migration and brings the schema up to date. **Open it with the same
 
 ---
 
+## Releasing
+
+```bash
+git switch main && git pull
+git tag v1.2.0 && git push origin v1.2.0
+```
+
+The tag starts [`release.yml`](../.github/workflows/release.yml). It builds the
+offline bundle, installs it on an empty machine, updates an installation of the
+previous release with `update.sh`, and then attaches the zip to a **draft** release
+on GitHub. Look it over and publish it there. Pick a version higher than any a
+customer has. The images are for x86-64 servers.
+
+A published release is public, like the repository. It holds no secrets: every
+installation generates its own.
+
+---
+
 ## Building a customer bundle
+
+A release does this by itself; by hand it is for a registry, a translated guide or
+a trial.
 
 Do not hand a customer the `docker/` folder as it stands. The two Dockerfiles
 and the nginx configuration in it are **build-time** files: the Dockerfiles need

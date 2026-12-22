@@ -194,7 +194,9 @@ try {
   try {
     $archive = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-      foreach ($f in Get-ChildItem $bundle -Recurse -File) {
+      # -Force: on Linux a leading dot hides a file, and .env.example would be
+      # left out without a word.
+      foreach ($f in Get-ChildItem $bundle -Recurse -File -Force) {
         $entry = $f.FullName.Substring($bundle.Length + 1).Replace('\', '/')
         # Image layers are already compressed; deflating them again buys
         # nothing and costs minutes.
@@ -216,7 +218,7 @@ try {
   Write-Output ("  images: {0}:{1} and {2}:{1}" -f $imageApi, $Version, $imageWeb)
   Write-Output ("  mode:   {0}" -f $(if ($Offline) { 'offline (images inside)' } else { 'registry pull' }))
   Write-Output 'Contents:'
-  Get-ChildItem $bundle -Recurse -File |
+  Get-ChildItem $bundle -Recurse -File -Force |
     ForEach-Object { Write-Output ("  " + $_.FullName.Substring($bundle.Length + 1).Replace('\', '/')) }
 
   if (-not $Offline) {
