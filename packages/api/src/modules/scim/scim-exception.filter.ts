@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
+import { databaseRefusal } from '../../common/filters/database-error';
 import { SCIM_ERROR_SCHEMA } from './scim.types';
 
 /**
@@ -31,6 +32,8 @@ export class ScimExceptionFilter implements ExceptionFilter {
     let detail = 'Internal server error';
     let scimType: string | undefined;
 
+    const refusal = databaseRefusal(exception);
+
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const body = exception.getResponse();
@@ -45,6 +48,11 @@ export class ScimExceptionFilter implements ExceptionFilter {
         else if (Array.isArray(shaped.message)) detail = shaped.message.join(', ');
         if (typeof shaped.scimType === 'string') scimType = shaped.scimType;
       }
+    } else if (refusal) {
+      status = refusal.status;
+      detail = refusal.message;
+      if (status === HttpStatus.CONFLICT) scimType = 'uniqueness';
+      this.logger.warn(`SCIM request refused by the database: ${String(exception)}`);
     } else {
       /*
        * An unexpected fault still has to be answered in the protocol's shape,

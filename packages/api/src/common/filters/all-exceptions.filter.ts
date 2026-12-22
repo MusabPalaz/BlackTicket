@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { databaseRefusal } from './database-error';
 
 interface ErrorBody {
   statusCode: number;
@@ -91,13 +92,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     }
 
+    const refusal = databaseRefusal(exception);
+    if (refusal) ({ status, error, message } = refusal);
+
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
         `[${errorId}] ${request.method} ${request.url} failed`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     } else {
-      this.logger.warn(`[${errorId}] ${request.method} ${request.url} → ${status}`);
+      // The client gets a fixed sentence, so the log is where the constraint or
+      // column behind a database refusal can be found.
+      const cause = refusal && exception instanceof Error ? `: ${lastLine(exception.message)}` : '';
+      this.logger.warn(`[${errorId}] ${request.method} ${request.url} → ${status}${cause}`);
     }
 
     const body: ErrorBody = {
@@ -112,4 +119,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     response.status(status).json(body);
   }
+}
+
+/** Prisma prints the failing call first and the reason last. */
+function lastLine(text: string): string {
+  return text.trimEnd().split('\n').at(-1) ?? text;
 }

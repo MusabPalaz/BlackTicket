@@ -153,7 +153,7 @@ export class ImportUsersDto {
 export class AuditQueryDto {
   @ApiPropertyOptional({ description: 'Actor account id' })
   @IsOptional()
-  @IsString()
+  @IsUUID()
   actorId?: string;
 
   @ApiPropertyOptional({ example: 'LOGIN_FAILURE' })
