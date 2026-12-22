@@ -11,6 +11,7 @@ import {
   validateEmailAgainstPolicy,
 } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CLEAR_SIGN_IN_LOCKS } from '../../common/security/sign-in-lock';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -352,7 +353,7 @@ export class ScimService {
       ...(changes.active === undefined
         ? {}
         : changes.active
-          ? { status: 'ACTIVE', failedLoginCount: 0, lockedUntil: null, disabledByDirectory: false }
+          ? { status: 'ACTIVE', ...CLEAR_SIGN_IN_LOCKS, disabledByDirectory: false }
           : {
               status: 'DISABLED',
               // An account an administrator already disabled stays theirs to

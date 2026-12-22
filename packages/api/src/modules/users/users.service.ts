@@ -17,6 +17,7 @@ import {
   normalizeUsername,
   validateEmailAgainstPolicy,
 } from '@black-ticket/shared';
+import { isLocked } from '../../common/security/sign-in-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PasswordService } from '../../common/security/password.service';
 import { SettingsService } from '../settings/settings.service';
@@ -64,7 +65,9 @@ export class UsersService {
       email: user.email,
       fullName: user.fullName,
       role: user.role as Role,
-      status: user.status,
+      // Shown, not stored: writing the lock into the status is what once let a
+      // disabled account come back as active when its lock ran out.
+      status: user.status === 'ACTIVE' && isLocked(user.lockedUntil) ? 'LOCKED' : user.status,
       mustChangePassword: user.mustChangePassword,
       totpEnabled: user.totpEnabled,
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,

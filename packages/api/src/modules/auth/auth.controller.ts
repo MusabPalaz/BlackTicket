@@ -33,6 +33,7 @@ import {
   LoginDto,
   LogoutDto,
   RefreshDto,
+  StartTotpDto,
 } from './dto/auth.dto';
 
 function contextOf(request: Request): RequestContext {
@@ -115,18 +116,29 @@ export class AuthController {
     );
   }
 
+  @UseGuards(ReauthThrottleGuard)
   @Post('totp/setup')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Generate a TOTP secret; not active until confirmed' })
-  startTotp(@CurrentUser() user: User) {
-    return this.auth.startTotpSetup(user.id);
+  @ApiOperation({
+    summary: 'Generate a TOTP secret (requires the account password); not active until confirmed',
+  })
+  startTotp(
+    @Body() dto: StartTotpDto,
+    @CurrentUser() user: User,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.auth.startTotpSetup(user.id, request.sessionId, dto.password, contextOf(request));
   }
 
   @Post('totp/enable')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Confirm the TOTP secret and receive recovery codes' })
-  enableTotp(@Body() dto: EnableTotpDto, @CurrentUser() user: User, @Req() request: Request) {
-    return this.auth.enableTotp(user.id, dto.code, contextOf(request));
+  @ApiOperation({ summary: 'Confirm the TOTP secret, receive recovery codes, end other sessions' })
+  enableTotp(
+    @Body() dto: EnableTotpDto,
+    @CurrentUser() user: User,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.auth.enableTotp(user.id, request.sessionId, dto.code, contextOf(request));
   }
 
   @UseGuards(ReauthThrottleGuard)

@@ -51,6 +51,16 @@ export class ChangePasswordDto {
   newPassword!: string;
 }
 
+export class StartTotpDto {
+  @ApiPropertyOptional({
+    description: 'Current password. Omitted only by accounts that sign in through SSO.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  password?: string;
+}
+
 export class EnableTotpDto {
   @ApiProperty({ example: '123456' })
   @IsString()

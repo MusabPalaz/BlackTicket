@@ -58,9 +58,8 @@ export class JwtAuthGuard implements CanActivate {
     if (user.status === 'DISABLED') {
       throw new UnauthorizedException('Account is disabled');
     }
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      throw new UnauthorizedException('Account is locked');
-    }
+    // A sign-in lock is deliberately not checked: it is set by wrong guesses,
+    // which anyone can send, and must not end the session of whoever is working.
 
     (request as RequestWithUser).user = user;
     (request as RequestWithUser).sessionId = claims.sid;

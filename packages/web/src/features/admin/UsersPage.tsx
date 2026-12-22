@@ -689,6 +689,11 @@ export function UsersPage() {
               </Row>
               <Row label="Active sessions">{selected.activeSessions}</Row>
               <Row label="Failed sign-ins">{selected.failedLoginCount}</Row>
+              {selected.lockedAddresses.length > 0 && (
+                <Row label="Locked-out addresses">
+                  <span className="font-mono text-xs">{selected.lockedAddresses.join(', ')}</span>
+                </Row>
+              )}
               <Row label="Last IP">
                 <span className="font-mono text-xs">{selected.lastLoginIp ?? '—'}</span>
               </Row>
@@ -700,7 +705,22 @@ export function UsersPage() {
             </dl>
 
             <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-border-subtle)] pt-4">
-              {selected.user.status === 'ACTIVE' ? (
+              {(selected.user.status === 'LOCKED' || selected.lockedAddresses.length > 0) && (
+                <Button
+                  variant="secondary"
+                  className="px-2 py-1 text-xs"
+                  onClick={() =>
+                    action.mutate(
+                      { id: selected.user.id, path: 'enable' },
+                      { onSuccess: () => succeed('Sign-in unlocked.') },
+                    )
+                  }
+                >
+                  Unlock sign-in
+                </Button>
+              )}
+
+              {selected.user.status === 'ACTIVE' || selected.user.status === 'LOCKED' ? (
                 <Button
                   variant="secondary"
                   className="px-2 py-1 text-xs"

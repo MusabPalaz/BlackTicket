@@ -1,21 +1,20 @@
-import { UnauthorizedException } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import { ForbiddenException, type HttpException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_AUTH_POLICY } from '@black-ticket/shared';
+import { AuthMode, DEFAULT_AUTH_POLICY, type OidcConfig } from '@black-ticket/shared';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { PasswordService } from '../../common/security/password.service';
-import type { AppEnv } from '../../common/config/env.config';
 import type { AuditService } from '../audit/audit.service';
 import type { SettingsService } from '../settings/settings.service';
 import type { UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
+import type { SignInAttemptsService } from './sign-in-attempts.service';
 import type { TokenService } from './token.service';
 import type { TotpService } from './totp.service';
 
 const context = { ip: '203.0.113.7', userAgent: 'vitest' };
 const RIGHT = 'harbor-quartz-lantern-97';
 
-function harness(lockedUntil: Date | null) {
+function harness(options: { lockedOut?: boolean; status?: string; sso?: boolean } = {}) {
   const user = {
     id: 'user-1',
     username: 'analyst',
@@ -23,12 +22,12 @@ function harness(lockedUntil: Date | null) {
     fullName: 'An Analyst',
     passwordHash: 'stored-hash',
     role: 'ANALYST',
-    status: lockedUntil ? 'LOCKED' : 'ACTIVE',
+    status: options.status ?? 'ACTIVE',
     mustChangePassword: false,
     totpEnabled: false,
     totpRecoveryHash: [],
     failedLoginCount: 0,
-    lockedUntil,
+    lockedUntil: null,
     lastLoginAt: null,
     tags: [],
     isRecoveryAccount: false,
@@ -36,7 +35,10 @@ function harness(lockedUntil: Date | null) {
   };
 
   const prisma = { user: { update: vi.fn(async ({ data }) => ({ ...user, ...data })) } };
-  const users = { findByUsername: vi.fn(async () => user) };
+  const users = {
+    findByUsername: vi.fn(async () => user),
+    getByIdOrThrow: vi.fn(async () => user),
+  };
   const passwords = {
     hash: vi.fn(async () => 'decoy-hash'),
     verify: vi.fn(async () => false),
@@ -45,24 +47,35 @@ function harness(lockedUntil: Date | null) {
   const tokens = {
     issuePair: vi.fn(async () => ({ accessToken: 'a', refreshToken: 'r', expiresIn: 900 })),
     revokeAllForUser: vi.fn(async () => 0),
+    sessionStartedAt: vi.fn(async (): Promise<Date | null> => new Date()),
   };
   const audit = { record: vi.fn(async () => undefined) };
-  const config = {
-    get: vi.fn((key: string) => ({ LOGIN_MAX_ATTEMPTS: 5, LOGIN_LOCK_MINUTES: 15 })[key]),
+  const policy = options.sso
+    ? { ...DEFAULT_AUTH_POLICY, mode: AuthMode.SSO, oidc: {} as OidcConfig }
+    : DEFAULT_AUTH_POLICY;
+  const settings = { getAuthPolicy: vi.fn(async () => policy) };
+  const attempts = {
+    isLockedOut: vi.fn(async () => options.lockedOut ?? false),
+    recordFailure: vi.fn(async () => ({ attempts: 5, locked: 'ADDRESS', lockedForMinutes: 15 })),
+    recordSuccess: vi.fn(async () => undefined),
   };
-  const settings = { getAuthPolicy: vi.fn(async () => DEFAULT_AUTH_POLICY) };
+  const totp = {
+    createSetup: vi.fn(() => ({ secret: 's', uri: 'u', encryptedSecret: 'e' })),
+    consumeCode: vi.fn(async () => true),
+    createRecoveryCodes: vi.fn(async () => ({ codes: ['c'], hashes: ['h'] })),
+  };
 
   const service = new AuthService(
     prisma as unknown as PrismaService,
     users as unknown as UsersService,
     passwords as unknown as PasswordService,
     tokens as unknown as TokenService,
-    {} as TotpService,
+    totp as unknown as TotpService,
     audit as unknown as AuditService,
-    config as unknown as ConfigService<AppEnv, true>,
     settings as unknown as SettingsService,
+    attempts as unknown as SignInAttemptsService,
   );
-  return { service, prisma, passwords, tokens, audit };
+  return { service, user, prisma, passwords, tokens, audit, attempts };
 }
 
 async function failureOf(attempt: Promise<unknown>): Promise<unknown> {
@@ -74,12 +87,11 @@ async function failureOf(attempt: Promise<unknown>): Promise<unknown> {
   throw new Error('expected the sign-in to be refused');
 }
 
-describe('local sign-in while the account is locked', () => {
-  const inFifteenMinutes = () => new Date(Date.now() + 15 * 60_000);
+describe('local sign-in while locked out', () => {
   let locked: ReturnType<typeof harness>;
 
   beforeEach(async () => {
-    locked = harness(inFifteenMinutes());
+    locked = harness({ lockedOut: true });
     await locked.service.onModuleInit();
   });
 
@@ -107,17 +119,78 @@ describe('local sign-in while the account is locked', () => {
     );
   });
 
-  it('signs in with the right password once the lock has run out', async () => {
-    const expired = harness(new Date(Date.now() - 1_000));
-    await expired.service.onModuleInit();
+  it('remembers the address of a successful sign-in', async () => {
+    const open = harness();
+    await open.service.onModuleInit();
 
-    const result = await expired.service.login('analyst', RIGHT, undefined, context);
+    const result = await open.service.login('analyst', RIGHT, undefined, context);
 
     expect(result.accessToken).toBe('a');
-    expect(expired.prisma.user.update).toHaveBeenCalledWith(
+    expect(open.attempts.recordSuccess).toHaveBeenCalledWith('user-1', context.ip);
+  });
+});
+
+describe('wrong attempts', () => {
+  it('leave the sessions and the status of the account alone, even when they lock', async () => {
+    const { service, tokens, prisma, audit } = harness();
+
+    await failureOf(service.login('analyst', 'wrong-guess', undefined, context));
+
+    expect(tokens.revokeAllForUser).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: 'ACTIVE', lockedUntil: null }),
+        action: 'ACCOUNT_LOCKED',
+        metadata: expect.objectContaining({ scope: 'ADDRESS' }),
       }),
     );
+  });
+
+  it('a disabled account stays disabled, right password or not', async () => {
+    const { service, prisma, tokens } = harness({ status: 'DISABLED' });
+
+    const refused = await failureOf(service.login('analyst', RIGHT, undefined, context));
+
+    expect(refused).toBeInstanceOf(ForbiddenException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(tokens.issuePair).not.toHaveBeenCalled();
+  });
+});
+
+describe('setting up two-factor authentication', () => {
+  const codeOf = (error: unknown) =>
+    ((error as HttpException).getResponse() as { code?: string }).code;
+
+  it('asks for the password, and issues nothing without it', async () => {
+    const { service, prisma } = harness();
+
+    const missing = await failureOf(service.startTotpSetup('user-1', 's', undefined, context));
+    const wrong = await failureOf(service.startTotpSetup('user-1', 's', 'wrong', context));
+
+    expect(codeOf(missing)).toBe('PASSWORD_REQUIRED');
+    expect(wrong).toBeInstanceOf(UnauthorizedException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    await expect(service.startTotpSetup('user-1', 's', RIGHT, context)).resolves.toEqual({
+      secret: 's',
+      uri: 'u',
+    });
+  });
+
+  it('asks an SSO account for a recent sign-in instead', async () => {
+    const { service, tokens } = harness({ sso: true });
+    await expect(service.startTotpSetup('user-1', 's', undefined, context)).resolves.toBeTruthy();
+
+    tokens.sessionStartedAt.mockResolvedValue(new Date(Date.now() - 11 * 60_000));
+    const stale = await failureOf(service.startTotpSetup('user-1', 's', undefined, context));
+    expect(codeOf(stale)).toBe('RECENT_SIGN_IN_REQUIRED');
+  });
+
+  it('ends every other session once it is on', async () => {
+    const { service, user, tokens } = harness();
+    Object.assign(user, { totpSecret: 'e' });
+
+    await service.enableTotp('user-1', 'this-session', '123456', context);
+
+    expect(tokens.revokeAllForUser).toHaveBeenCalledWith('user-1', 'this-session');
   });
 });

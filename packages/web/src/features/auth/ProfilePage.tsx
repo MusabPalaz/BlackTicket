@@ -33,8 +33,10 @@ export function ProfilePage() {
   }
 
   const startSetup = useMutation({
-    mutationFn: async () => {
-      const result = await api.post<{ secret: string; uri: string }>('/auth/totp/setup', {});
+    mutationFn: async (password: string | undefined) => {
+      const result = await api.post<{ secret: string; uri: string }>('/auth/totp/setup', {
+        password,
+      });
       const qr = await QRCode.toDataURL(result.uri, { margin: 1, width: 200 });
       return { ...result, qr };
     },
@@ -42,8 +44,33 @@ export function ProfilePage() {
       setError(null);
       setEnrolment(result);
     },
-    onError: fail,
   });
+
+  // The server knows whether this account has a password to ask for: one that
+  // signs in through SSO does not, and only needs to have done so recently.
+  async function beginSetup() {
+    try {
+      await startSetup.mutateAsync(undefined);
+    } catch (caught) {
+      if (!(caught instanceof ApiError) || caught.code !== 'PASSWORD_REQUIRED') {
+        fail(caught);
+        return;
+      }
+      await confirm({
+        title: 'Set up two-factor authentication?',
+        body: (
+          <p>
+            Enter your password to continue. Once two-factor authentication is on, every other
+            session of this account ends.
+          </p>
+        ),
+        confirmLabel: 'Continue',
+        tone: 'primary',
+        fields: [{ name: 'password', label: 'Your password', kind: 'password', required: true }],
+        onConfirm: ({ password }) => startSetup.mutateAsync(password ?? ''),
+      });
+    }
+  }
 
   const enable = useMutation({
     mutationFn: () => api.post<{ recoveryCodes: string[] }>('/auth/totp/enable', { code }),
@@ -52,7 +79,7 @@ export function ProfilePage() {
       setEnrolment(null);
       setCode('');
       setRecoveryCodes(result.recoveryCodes);
-      setNotice('Two-factor authentication is on.');
+      setNotice('Two-factor authentication is on. Other sessions of this account were ended.');
       await refreshUser();
     },
     onError: fail,
@@ -210,7 +237,7 @@ export function ProfilePage() {
             <p className="text-sm text-[var(--color-content-muted)]">
               A second factor stops a stolen password from being enough.
             </p>
-            <Button loading={startSetup.isPending} onClick={() => startSetup.mutate()}>
+            <Button loading={startSetup.isPending} onClick={() => void beginSetup()}>
               Set up
             </Button>
           </div>

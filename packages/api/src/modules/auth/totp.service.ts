@@ -103,18 +103,39 @@ export class TotpService {
     return { codes, hashes };
   }
 
-  /** Returns the index of the consumed code, or -1 when none matched. */
-  async consumeRecoveryCode(hashes: string[], candidate: string): Promise<number> {
+  /**
+   * Checks a recovery code and spends it.
+   *
+   * Removed from the array by the database, in one statement that only matches
+   * while the hash is still there: of several requests racing with one code,
+   * exactly one gets through, and two different codes used at once cannot
+   * write each other back.
+   */
+  async consumeRecoveryCode(
+    user: { id: string; totpRecoveryHash: string[] },
+    candidate: string,
+  ): Promise<boolean> {
+    const matched = await this.findRecoveryHash(user.totpRecoveryHash, candidate);
+    if (matched === null) return false;
+
+    const spent = await this.prisma.$executeRaw`
+      UPDATE "user"
+         SET "totpRecoveryHash" = array_remove("totpRecoveryHash", ${matched})
+       WHERE "id" = ${user.id}::uuid AND ${matched} = ANY("totpRecoveryHash")
+    `;
+    return spent === 1;
+  }
+
+  private async findRecoveryHash(hashes: string[], candidate: string): Promise<string | null> {
     const normalized = candidate.trim().toUpperCase();
-    for (let index = 0; index < hashes.length; index += 1) {
-      const stored = hashes[index];
+    for (const stored of hashes) {
       if (!stored) continue;
       try {
-        if (await argonVerify(stored, normalized)) return index;
+        if (await argonVerify(stored, normalized)) return stored;
       } catch {
         // A corrupt entry must not abort the scan of the remaining codes.
       }
     }
-    return -1;
+    return null;
   }
 }

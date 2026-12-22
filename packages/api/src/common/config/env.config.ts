@@ -82,7 +82,14 @@ const envSchema = z.object({
     .min(32, 'TOTP_ENCRYPTION_KEY must be at least 32 characters'),
   JWT_REFRESH_TTL: z.string().default('7d'),
 
+  /** Wrong attempts at one account from one address before that address is locked out of it. */
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  /**
+   * Wrong attempts at one account from all addresses together before it is
+   * locked for every address its owner has not signed in from. Well above the
+   * per-address limit: a low one would hand strangers the owner's lockout.
+   */
+  LOGIN_ACCOUNT_MAX_ATTEMPTS: z.coerce.number().int().positive().default(50),
   LOGIN_LOCK_MINUTES: z.coerce.number().int().positive().default(15),
 
   RATE_LIMIT_GLOBAL_PER_MIN: z.coerce.number().int().positive().default(300),

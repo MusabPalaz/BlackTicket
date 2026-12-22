@@ -259,9 +259,24 @@ export class TokenService {
     });
   }
 
-  async revokeAllForUser(userId: string): Promise<number> {
+  /** When the sign-in behind a session happened; rotation keeps the family. */
+  async sessionStartedAt(familyId: string): Promise<Date | null> {
+    const first = await this.prisma.refreshToken.findFirst({
+      where: { familyId },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    return first?.createdAt ?? null;
+  }
+
+  /** Ends every session of an account, or every one but `exceptFamilyId`. */
+  async revokeAllForUser(userId: string, exceptFamilyId?: string): Promise<number> {
     const result = await this.prisma.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
+      where: {
+        userId,
+        revokedAt: null,
+        ...(exceptFamilyId ? { familyId: { not: exceptFamilyId } } : {}),
+      },
       data: { revokedAt: new Date() },
     });
     return result.count;

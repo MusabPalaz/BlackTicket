@@ -179,7 +179,12 @@ async function main() {
     `mustChangePassword=${holder.body.user.mustChangePassword}`,
   );
 
-  const setup = await request('POST', '/auth/totp/setup', {}, holder.body.accessToken);
+  const setup = await request(
+    'POST',
+    '/auth/totp/setup',
+    { password: `willow-cobalt-${suffix}` },
+    holder.body.accessToken,
+  );
   check(
     'TOTP setup issued a seed',
     setup.status === 200,

@@ -5,7 +5,6 @@ import {
   type OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { randomBytes } from 'node:crypto';
 import type { User } from '@prisma/client';
 import { AuditAction, mayUseLocalPassword, type Role } from '@black-ticket/shared';
@@ -14,9 +13,9 @@ import { SettingsService } from '../settings/settings.service';
 import { PasswordService } from '../../common/security/password.service';
 import { AuditService } from '../audit/audit.service';
 import { UsersService, type PublicUser } from '../users/users.service';
+import { SignInAttemptsService, type SignInFailure } from './sign-in-attempts.service';
 import { TokenService, type TokenPair } from './token.service';
 import { TotpService } from './totp.service';
-import type { AppEnv } from '../../common/config/env.config';
 
 export interface RequestContext {
   ip: string | null;
@@ -26,6 +25,9 @@ export interface RequestContext {
 export interface LoginResult extends TokenPair {
   user: PublicUser;
 }
+
+/** How fresh a federated sign-in has to be to stand in for a password check. */
+const RECENT_SIGN_IN_MS = 10 * 60_000;
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -42,8 +44,8 @@ export class AuthService implements OnModuleInit {
     private readonly tokens: TokenService,
     private readonly totp: TotpService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService<AppEnv, true>,
     private readonly settings: SettingsService,
+    private readonly attempts: SignInAttemptsService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -71,12 +73,12 @@ export class AuthService implements OnModuleInit {
     }
 
     /*
-     * A locked account is refused before its password is looked at, and in
+     * A locked-out caller is refused before its password is looked at, and in
      * the same words and time as a wrong one. Checking the password first made
      * the lock an oracle: a guess during the lockout still came back "locked"
      * when right and "invalid" when wrong, so the lock slowed nobody down.
      */
-    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+    if (await this.attempts.isLockedOut(user, context.ip)) {
       await this.passwords.verify(this.decoyHash, password);
       await this.audit.record({
         action: AuditAction.LOGIN_FAILURE,
@@ -148,11 +150,13 @@ export class AuthService implements OnModuleInit {
       data: {
         failedLoginCount: 0,
         lockedUntil: null,
-        status: user.status === 'PENDING_ACTIVATION' || user.status === 'LOCKED' ? 'ACTIVE' : user.status,
+        status: user.status === 'PENDING_ACTIVATION' ? 'ACTIVE' : user.status,
         lastLoginAt: new Date(),
         lastLoginIp: context.ip,
       },
     });
+
+    await this.attempts.recordSuccess(user.id, context.ip);
 
     const pair = await this.tokens.issuePair(
       {
@@ -179,54 +183,37 @@ export class AuthService implements OnModuleInit {
 
   /** Accepts either a live TOTP code or one single-use recovery code. */
   private async verifySecondFactor(user: User, code: string): Promise<boolean> {
-    if (await this.totp.consumeCode(user, code)) {
-      return true;
-    }
-
-    const index = await this.totp.consumeRecoveryCode(user.totpRecoveryHash, code);
-    if (index === -1) return false;
-
-    const remaining = user.totpRecoveryHash.filter((_, position) => position !== index);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { totpRecoveryHash: remaining },
-    });
-    return true;
+    return (
+      (await this.totp.consumeCode(user, code)) ||
+      (await this.totp.consumeRecoveryCode(user, code))
+    );
   }
 
+  /**
+   * Counts a wrong attempt. Live sessions are left alone, whatever it locks:
+   * the person guessing is not the person signed in, and ending their work
+   * would be a gift to anyone who knows a username.
+   */
   private async registerFailedAttempt(
     user: User,
     context: RequestContext,
-    reason: 'BAD_PASSWORD' | 'BAD_TOTP' = 'BAD_PASSWORD',
+    reason: SignInFailure = 'BAD_PASSWORD',
   ): Promise<void> {
-    const maxAttempts = this.config.get('LOGIN_MAX_ATTEMPTS', { infer: true });
-    const lockMinutes = this.config.get('LOGIN_LOCK_MINUTES', { infer: true });
-    const attempts = user.failedLoginCount + 1;
-    const shouldLock = attempts >= maxAttempts;
-
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        failedLoginCount: shouldLock ? 0 : attempts,
-        lockedUntil: shouldLock ? new Date(Date.now() + lockMinutes * 60_000) : user.lockedUntil,
-        status: shouldLock ? 'LOCKED' : user.status,
-      },
-    });
+    const { attempts, locked, lockedForMinutes } = await this.attempts.recordFailure(
+      user,
+      context.ip,
+      reason,
+    );
 
     await this.audit.record({
-      action: shouldLock ? AuditAction.ACCOUNT_LOCKED : AuditAction.LOGIN_FAILURE,
+      action: locked ? AuditAction.ACCOUNT_LOCKED : AuditAction.LOGIN_FAILURE,
       entityType: 'User',
       entityId: user.id,
       actorId: user.id,
       actorIp: context.ip,
       actorUserAgent: context.userAgent,
-      metadata: { reason, attempts, lockedForMinutes: shouldLock ? lockMinutes : undefined },
+      metadata: locked ? { reason, attempts, scope: locked, lockedForMinutes } : { reason, attempts },
     });
-
-    if (shouldLock) {
-      // A locked account keeps no live sessions.
-      await this.tokens.revokeAllForUser(user.id);
-    }
   }
 
   refresh(refreshToken: string, context: RequestContext): Promise<TokenPair> {
@@ -317,11 +304,17 @@ export class AuthService implements OnModuleInit {
     });
   }
 
-  async startTotpSetup(userId: string): Promise<{ secret: string; uri: string }> {
+  async startTotpSetup(
+    userId: string,
+    sessionId: string,
+    password: string | undefined,
+    context: RequestContext,
+  ): Promise<{ secret: string; uri: string }> {
     const user = await this.users.getByIdOrThrow(userId);
     if (user.totpEnabled) {
       throw new BadRequestException('Two-factor authentication is already enabled.');
     }
+    await this.reauthenticateForTotp(user, sessionId, password, context);
 
     const setup = this.totp.createSetup(user.username);
     await this.prisma.user.update({
@@ -333,7 +326,57 @@ export class AuthService implements OnModuleInit {
     return { secret: setup.secret, uri: setup.uri };
   }
 
-  async enableTotp(userId: string, code: string, context: RequestContext): Promise<{ recoveryCodes: string[] }> {
+  /**
+   * Proof that the owner is at the keyboard, before a second factor is tied to
+   * the account. Taken on session trust alone, whoever held a stolen session
+   * could enrol their own authenticator and lock the owner out for good.
+   *
+   * Someone who signs in through the identity provider has no password here to
+   * ask for; for them it is a sign-in from the last few minutes.
+   */
+  private async reauthenticateForTotp(
+    user: User,
+    sessionId: string,
+    password: string | undefined,
+    context: RequestContext,
+  ): Promise<void> {
+    if (!mayUseLocalPassword(await this.settings.getAuthPolicy(), user)) {
+      const startedAt = await this.tokens.sessionStartedAt(sessionId);
+      if (!startedAt || Date.now() - startedAt.getTime() > RECENT_SIGN_IN_MS) {
+        throw new ForbiddenException({
+          message: 'Sign out and sign in again, then set up two-factor authentication.',
+          code: 'RECENT_SIGN_IN_REQUIRED',
+        });
+      }
+      return;
+    }
+
+    if (!password) {
+      throw new BadRequestException({
+        message: 'Enter your password to set up two-factor authentication.',
+        code: 'PASSWORD_REQUIRED',
+      });
+    }
+    if (!(await this.passwords.verifyLocal(user.passwordHash, password))) {
+      await this.audit.record({
+        action: AuditAction.LOGIN_FAILURE,
+        entityType: 'User',
+        entityId: user.id,
+        actorId: user.id,
+        actorIp: context.ip,
+        actorUserAgent: context.userAgent,
+        metadata: { reason: 'BAD_PASSWORD_ON_TOTP_SETUP' },
+      });
+      throw new UnauthorizedException('Password is incorrect');
+    }
+  }
+
+  async enableTotp(
+    userId: string,
+    sessionId: string,
+    code: string,
+    context: RequestContext,
+  ): Promise<{ recoveryCodes: string[] }> {
     const user = await this.users.getByIdOrThrow(userId);
     if (!user.totpSecret) {
       throw new BadRequestException('Start the two-factor setup first.');
@@ -348,6 +391,10 @@ export class AuthService implements OnModuleInit {
       data: { totpEnabled: true, totpRecoveryHash: hashes },
     });
 
+    // Every other session was opened with the password alone, which the owner
+    // has just decided is not enough.
+    const revoked = await this.tokens.revokeAllForUser(user.id, sessionId);
+
     await this.audit.record({
       action: AuditAction.TOTP_ENABLED,
       entityType: 'User',
@@ -355,6 +402,7 @@ export class AuthService implements OnModuleInit {
       actorId: user.id,
       actorIp: context.ip,
       actorUserAgent: context.userAgent,
+      metadata: { revokedSessions: revoked },
     });
 
     return { recoveryCodes: codes };

@@ -63,3 +63,45 @@ describe('TotpService.consumeCode', () => {
     expect(row.totpLastStep).toBeNull();
   });
 });
+
+describe('TotpService.consumeRecoveryCode', () => {
+  /** The database's side of it: a hash leaves the array once, for one caller. */
+  function withCodes() {
+    const stored: string[] = [];
+    const prisma = {
+      $executeRaw: async (_sql: TemplateStringsArray, hash: string) => {
+        const index = stored.indexOf(hash);
+        if (index === -1) return 0;
+        stored.splice(index, 1);
+        return 1;
+      },
+    };
+    const service = new TotpService(
+      { get: () => KEY } as unknown as ConfigService<AppEnv, true>,
+      prisma as unknown as PrismaService,
+    );
+    return { service, stored };
+  }
+
+  it('lets one of several simultaneous uses of a code through', async () => {
+    const { service, stored } = withCodes();
+    const { codes, hashes } = await service.createRecoveryCodes();
+    stored.push(...hashes);
+    // What each request read before any of them had spent the code.
+    const user = { id: 'user-1', totpRecoveryHash: [...hashes] };
+
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => service.consumeRecoveryCode(user, codes[0]!)),
+    );
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(stored).toEqual(hashes.slice(1));
+  });
+
+  it('refuses a code that is not one of them', async () => {
+    const { service } = withCodes();
+    const { hashes } = await service.createRecoveryCodes();
+    const user = { id: 'user-1', totpRecoveryHash: hashes };
+    await expect(service.consumeRecoveryCode(user, 'AAAAA-AAAAA')).resolves.toBe(false);
+  });
+});

@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { SignInAttemptsService } from './sign-in-attempts.service';
 import { TokenService } from './token.service';
 import { TotpService } from './totp.service';
 import { SsoController } from './sso/sso.controller';
@@ -32,6 +33,7 @@ import type { AppEnv } from '../../common/config/env.config';
   controllers: [AuthController, SsoController],
   providers: [
     AuthService,
+    SignInAttemptsService,
     TokenService,
     TotpService,
     LoginThrottleGuard,

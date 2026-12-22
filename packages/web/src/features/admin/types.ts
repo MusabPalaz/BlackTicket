@@ -34,6 +34,8 @@ export interface AccountDetail {
   lastLoginIp: string | null;
   lockedUntil: string | null;
   failedLoginCount: number;
+  /** Addresses locked out of this account after wrong attempts. */
+  lockedAddresses: string[];
   createdAt: string;
   assignedCases: Record<string, number>;
   recentActivity: {

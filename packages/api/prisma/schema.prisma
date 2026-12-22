@@ -142,7 +142,11 @@ model User {
   /// it, so one code cannot be spent twice inside its tolerance window.
   totpLastStep     Int?
 
+  /// Failures from every address together; the ceiling for guesses spread over
+  /// many of them. Each address has its own, lower one in SignInSource.
   failedLoginCount Int       @default(0)
+  /// A lock is this date and nothing else. It never touches `status`, so a lock
+  /// running out cannot turn a disabled account back on.
   lockedUntil      DateTime?
   lastLoginAt      DateTime?
   lastLoginIp      String?
@@ -189,6 +193,7 @@ model User {
   deletedAt DateTime?
 
   refreshTokens    RefreshToken[]
+  signInSources    SignInSource[]
   ssoLoginAttempts SsoLoginAttempt[]
   outboundEmails   OutboundEmail[]
   passwordHistory  PasswordHistory[]
@@ -230,6 +235,25 @@ model RefreshToken {
   @@index([userId, revokedAt])
   @@index([familyId])
   @@map("refresh_token")
+}
+
+/// Sign-in attempts at one account from one address.
+///
+/// Kept per address so that whoever is guessing locks out themselves, not the
+/// account's owner. `lastSuccessAt` marks an address the owner has signed in
+/// from, which an account-wide lock leaves open.
+model SignInSource {
+  userId        String    @db.Uuid
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The client address; an IPv6 one is reduced to its /64 network.
+  source        String
+  failedCount   Int       @default(0)
+  lastFailedAt  DateTime?
+  lockedUntil   DateTime?
+  lastSuccessAt DateTime?
+
+  @@id([userId, source])
+  @@map("sign_in_source")
 }
 
 model PasswordHistory {

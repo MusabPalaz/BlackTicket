@@ -17,6 +17,7 @@ import {
   parseCsv,
   validateEmailAgainstPolicy,
 } from '@black-ticket/shared';
+import { CLEAR_SIGN_IN_LOCKS } from '../../common/security/sign-in-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PasswordService } from '../../common/security/password.service';
 import { AuditService } from '../audit/audit.service';
@@ -134,7 +135,11 @@ export class UsersAdminService {
     const where: Prisma.UserWhereInput = {
       deletedAt: null,
       ...(query.role ? { role: query.role } : {}),
-      ...(query.status ? { status: query.status as Prisma.EnumUserStatusFilter['equals'] } : {}),
+      ...(query.status === 'LOCKED'
+        ? { status: 'ACTIVE' as const, lockedUntil: { gt: new Date() } }
+        : query.status
+          ? { status: query.status as Prisma.EnumUserStatusFilter['equals'] }
+          : {}),
       // Any of them, not all: an administrator picking two shifts means both.
       ...(tags.length ? { tags: { hasSome: tags } } : {}),
       ...(query.q
@@ -177,7 +182,7 @@ export class UsersAdminService {
   async detail(id: string) {
     const user = await this.users.getByIdOrThrow(id);
 
-    const [activeSessions, recentActivity, caseCounts] = await Promise.all([
+    const [activeSessions, recentActivity, caseCounts, lockedSources] = await Promise.all([
       this.prisma.refreshToken.count({
         where: { userId: id, revokedAt: null, expiresAt: { gt: new Date() } },
       }),
@@ -199,6 +204,12 @@ export class UsersAdminService {
         where: { assigneeId: id, deletedAt: null },
         _count: { _all: true },
       }),
+      this.prisma.signInSource.findMany({
+        where: { userId: id, lockedUntil: { gt: new Date() } },
+        orderBy: { lockedUntil: 'desc' },
+        take: 20,
+        select: { source: true },
+      }),
     ]);
 
     return {
@@ -207,6 +218,8 @@ export class UsersAdminService {
       lastLoginIp: user.lastLoginIp,
       lockedUntil: user.lockedUntil?.toISOString() ?? null,
       failedLoginCount: user.failedLoginCount,
+      /** Addresses locked out of this account; enabling it lets them try again. */
+      lockedAddresses: lockedSources.map((entry) => entry.source),
       createdAt: user.createdAt.toISOString(),
       assignedCases: Object.fromEntries(
         caseCounts.map((entry) => [entry.status, entry._count._all]),
@@ -329,7 +342,7 @@ export class UsersAdminService {
       data: {
         status: enabled ? 'ACTIVE' : 'DISABLED',
         disabledByDirectory: false,
-        ...(enabled ? { failedLoginCount: 0, lockedUntil: null } : {}),
+        ...(enabled ? CLEAR_SIGN_IN_LOCKS : {}),
       },
     });
 
@@ -458,7 +471,7 @@ export class UsersAdminService {
   }
 
   async resetPassword(id: string, actor: AdminActor): Promise<{ temporaryPassword: string }> {
-    const user = await this.users.getByIdOrThrow(id);
+    await this.users.getByIdOrThrow(id);
     const plain = temporaryPassword();
     const passwordHash = await this.passwords.hash(plain);
 
@@ -467,9 +480,7 @@ export class UsersAdminService {
       data: {
         passwordHash,
         mustChangePassword: true,
-        failedLoginCount: 0,
-        lockedUntil: null,
-        status: user.status === 'LOCKED' ? 'ACTIVE' : user.status,
+        ...CLEAR_SIGN_IN_LOCKS,
       },
     });
     await this.passwords.rememberPassword(id, passwordHash);
