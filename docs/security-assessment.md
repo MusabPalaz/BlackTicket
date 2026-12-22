@@ -60,7 +60,7 @@ Chromium.
 
 | # | Finding | Fix |
 |---|---|---|
-| F-3 | Twelve advisories in **runtime** dependencies (proxy-addr critical; nodemailer, multer, fast-uri, zod, qs high or moderate), not only the dev-time ones listed below | Patched; nodemailer moved to 10, multer pinned to 2.5 by an override. Two moderate js-yaml advisories remain, below |
+| F-3 | Twelve advisories in **runtime** dependencies (proxy-addr critical; nodemailer, multer, fast-uri, zod, qs high or moderate), not only the dev-time ones listed below | Patched; nodemailer moved to 10, multer pinned to 2.5 by an override. Two moderate js-yaml advisories remained until the update of 2026-12-22, below |
 | F-4 | Signing out, a forced logout and a password change revoked refresh tokens only; the access token worked until it expired | The access token carries its refresh family (`sid`); the guard refuses it once the family has no live token |
 | F-5 | Two concurrent refreshes of one token both succeeded, so reuse detection never fired | Rotation claims the old token with a conditional update in one transaction with its successor; losing the claim counts as reuse |
 | F-6 | SCIM could re-enable an account an administrator disabled, move the address of any account (local ones and the break-glass account included) and list the break-glass account. Federated sign-in adopts accounts by address, so moving an address chose who would take an account over | SCIM re-enables only what it disabled (`disabledByDirectory`), changes addresses only on directory-owned accounts, and cannot see the break-glass account |
@@ -118,7 +118,7 @@ SELECT u."username", u."lastLoginAt", d."createdAt" AS "disabledAt"
 | V7 | Error handling and logging | ✅ | Completed with F-2 |
 | V8 | Data protection | ✅ | See below |
 | V9 | Communication security | ✅ | TLS + HSTS in the deployment |
-| V10 | Malicious code | ⚠️ | Known dependency advisories, below |
+| V10 | Malicious code | ✅ | No open dependency advisories on 2026-12-22, below |
 | V11 | Business logic | ✅ | Rate limits, assignment and status rules |
 | V12 | Files and resources | — | No file upload (deliberately out of scope) |
 | V13 | API and web services | ✅ | See below |
@@ -178,13 +178,23 @@ production**. helmet sets CSP, `frameAncestors 'none'`, `X-Content-Type-Options`
 
 ---
 
-## Accepted risks
+## Dependency advisories (V10)
 
-**Dependency advisories (V10).** `npm audit --omit=dev` reports two moderate
-advisories, both js-yaml under `@nestjs/swagger`. js-yaml only builds the API
-documentation, which is switched off in production. The fixed swagger release
-needs NestJS 12, so it closes with that migration. The earlier `deepmerge-ts` →
-`prisma` advisories were closed by the Prisma 7.10 update.
+`npm audit` reported 23 on 2026-12-22, two of them critical (cross-spawn, vite),
+and reports none after the update, development tools included.
+
+Three fixes are pinned under `overrides` in the root `package.json`, because the
+package that brings the dependency in still asks for the affected version:
+`effect` and `mysql2` under the Prisma CLI, and `glob` under the Nest CLI. Each can
+go once its parent moves on; `npm audit` says whether it was too early.
+
+After changing dependencies, check that `package-lock.json` has no
+`packages/*/node_modules` entries: the API image copies the root `node_modules`
+only, so a package placed there would be missing at runtime.
+
+---
+
+## Accepted risks
 
 **In-memory rate limits.** The sign-in (per address and username, and failed
 sign-ins per address) and re-authentication counters live in process memory. On a single instance they are exact; with several instances they become
