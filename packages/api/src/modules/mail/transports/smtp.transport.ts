@@ -18,6 +18,9 @@ export class SmtpTransport implements MailTransport {
       host: config.host,
       port: config.port,
       secure: config.secure,
+      // Without it nodemailer upgrades only if the server offers to, and an
+      // absent or stripped offer sends the mailbox password in the clear.
+      requireTLS: !config.secure,
       auth: { user: config.username, pass: password },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
