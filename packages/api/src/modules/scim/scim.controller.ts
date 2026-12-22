@@ -23,6 +23,8 @@ import { ScimExceptionFilter } from './scim-exception.filter';
 import { ScimService, type ScimActor } from './scim.service';
 import { SCIM_PATCH_SCHEMA, SCIM_USER_SCHEMA } from './scim.types';
 
+const SCIM_ROOT = '/scim/v2';
+
 /**
  * SCIM 2.0, the door the corporate directory pushes accounts through.
  *
@@ -35,7 +37,7 @@ import { SCIM_PATCH_SCHEMA, SCIM_USER_SCHEMA } from './scim.types';
  * valid SCIM for carrying fields this system does not store.
  */
 @ApiExcludeController()
-@Controller('scim/v2')
+@Controller(SCIM_ROOT)
 @Public()
 @UseFilters(ScimExceptionFilter)
 @UseGuards(ApiKeyGuard)
@@ -52,12 +54,15 @@ export class ScimController {
     };
   }
 
-  /** Absolute location the provider echoes back in `meta.location`. */
+  /**
+   * Absolute location the provider echoes back in `meta.location`.
+   *
+   * The path is taken from the request rather than written down here, because
+   * the prefix in front of it is configuration (`API_PREFIX`).
+   */
   private baseUrl(request: RequestWithApiKey): string {
-    return `${request.protocol}://${request.get('host') ?? 'localhost'}${request.baseUrl}`.replace(
-      /\/$/,
-      '',
-    );
+    const root = request.originalUrl.slice(0, request.originalUrl.toLowerCase().indexOf(SCIM_ROOT));
+    return `${request.protocol}://${request.get('host') ?? 'localhost'}${root}${SCIM_ROOT}`;
   }
 
   // ------------------------------------------------------------- discovery

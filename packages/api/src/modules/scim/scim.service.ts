@@ -415,6 +415,13 @@ export class ScimService {
 
   /** The directory turns back on only what it turned off itself. */
   private assertMayReactivate(user: User): void {
+    if (user.deletedAt) {
+      throw new ScimException(
+        403,
+        'This account was deleted by an administrator in Black Ticket; the directory cannot bring it back.',
+        'mutability',
+      );
+    }
     if (user.status === 'DISABLED' && !user.disabledByDirectory) {
       throw new ScimException(
         403,

@@ -70,6 +70,16 @@ describe('ScimService safety rails', () => {
     );
   });
 
+  it('does not bring back an account an administrator deleted', async () => {
+    const { service, prisma } = harness({
+      status: 'DISABLED',
+      disabledByDirectory: true,
+      deletedAt: new Date(),
+    });
+    await expect(service.patch(ID, activate, actor, '')).rejects.toBeInstanceOf(ScimException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('records that the directory did the disabling', async () => {
     const { service, prisma } = harness();
 
