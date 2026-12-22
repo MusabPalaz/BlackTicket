@@ -6,8 +6,22 @@
 # a password hash that silently fails to load is not the kind of surprise worth
 # saving forty megabytes for.
 
+# ----------------------------------------------------------------------- base
+FROM node:22-bookworm-slim AS base
+
+# bookworm-slim ships no OpenSSL. Without it Prisma cannot detect which libssl
+# to use, warns on every command and falls back to guessing openssl-1.1.x — the
+# exact class of silent native-module failure this image picked Debian to avoid.
+#
+# Needed by the install below as much as at runtime: that is when Prisma fetches
+# the engine `migrate deploy` runs on. Guessed wrong there, the right one was
+# fetched again on every migration, which a server without internet cannot do.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
 # ---------------------------------------------------------------- dependencies
-FROM node:22-bookworm-slim AS deps
+FROM base AS deps
 WORKDIR /app
 
 # Manifests first so a source change does not invalidate the install layer.
@@ -43,17 +57,9 @@ RUN npm run build -w @black-ticket/shared \
 RUN npm prune --omit=dev
 
 # ------------------------------------------------------------------- runtime
-FROM node:22-bookworm-slim AS runtime
+FROM base AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-
-# bookworm-slim ships no OpenSSL. Without it Prisma cannot detect which libssl
-# to use, warns on every command and falls back to guessing openssl-1.1.x for
-# its query engine — the exact class of silent native-module failure this image
-# picked Debian to avoid.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl ca-certificates \
- && rm -rf /var/lib/apt/lists/*
 
 # Never as root. The image writes nothing outside /tmp; the database holds state.
 RUN groupadd --system --gid 1001 blackticket \
