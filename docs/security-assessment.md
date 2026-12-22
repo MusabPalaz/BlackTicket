@@ -69,6 +69,40 @@ Chromium.
 | F-9 | A TOTP code could be replayed within its ~90-second window; the TOTP-guarded data reset had no per-account limit | The last accepted time step is stored and earlier steps refused; the reset carries the re-authentication limit |
 | F-10 | The public readiness probe returned the database driver's error text; the client's `X-Request-Id` was taken as the log id unchecked; an administrator's 2FA reset left sessions open | Generic error, id accepted only if it looks like one, reset signs the account out |
 
+### Third review · 2026-12-22
+
+Each finding was reproduced against the API on PostgreSQL 16 before it was
+fixed, and the same attack was repeated afterwards. The compose stack itself was
+not run in this review.
+
+| # | Finding | Fix |
+|---|---|---|
+| F-11 | A disabled account could switch itself back on. Five wrong passwords overwrote its status with `LOCKED`, and the first correct sign-in after the lock ran out turned `LOCKED` into `ACTIVE` | A lock is `lockedUntil` alone and never touches the status. The migration restores accounts still marked `LOCKED`; how to find ones already switched on is below |
+| F-12 | Anyone who knew a username could lock its owner out, the break-glass account included, and end their open sessions with five wrong passwords | Attempts are counted per account and address (`LOGIN_MAX_ATTEMPTS`), with a higher ceiling per account (`LOGIN_ACCOUNT_MAX_ATTEMPTS`) that leaves open the addresses its owner uses. No lock ends a session, and wrong passwords cannot lock the break-glass account as a whole |
+| F-13 | The failure count was read and written back, so 40 parallel guesses counted as 2 | The database increments it |
+| F-14 | One recovery code sent several times at once signed in every time | The code is removed by a statement that matches only while it is there |
+| F-15 | Turning on two-factor asked for no password: a stolen session could enrol its own authenticator. Other sessions survived it | It asks for the password, or for a sign-in within ten minutes from an account that uses SSO, and ends every other session |
+| F-16 | An alert containing NUL, an unpaired surrogate or very deep nesting was answered with a 500 and lost, so text an attacker controls could suppress its own detection | The alert is repaired before validation and stored |
+| F-17 | The API connected as the owner of the tables, a superuser, and could `TRUNCATE` the audit trail | The compose deployment gives it a role of its own that can only read the trail and add to it |
+| F-18 | With STARTTLS selected, a mail server that did not offer it was sent the mailbox password unencrypted | STARTTLS is required |
+
+**Checking for F-11 on an existing installation.** This lists accounts that are
+active although the last recorded decision about them was to disable them:
+
+```sql
+SELECT u."username", u."lastLoginAt", d."createdAt" AS "disabledAt"
+  FROM "user" AS u
+  JOIN LATERAL (
+    SELECT a."after"->>'status' AS "status", a."createdAt"
+      FROM "audit_log" AS a
+     WHERE a."entityType" = 'User' AND a."entityId" = u."id"::text
+       AND a."after"->>'status' IS NOT NULL
+     ORDER BY a."createdAt" DESC
+     LIMIT 1
+  ) AS d ON d."status" = 'DISABLED'
+ WHERE u."status" = 'ACTIVE' AND u."deletedAt" IS NULL;
+```
+
 ---
 
 ## Results by chapter
@@ -93,7 +127,7 @@ Chromium.
 ### V2 — Authentication
 Argon2id (64 MiB, t=3, p=4). Password strength is measured by **zxcvbn guess count**
 (10¹²), not by length: `Summer2026!!` and `Admin!2026Soc` are refused, real passwords
-pass. Password history is kept. 15-minute lockout after 5 wrong attempts. TOTP as the
+pass. Password history is kept. 15-minute lockout after 5 wrong attempts, per account and address. TOTP as the
 second factor, with encrypted seeds. Temporary passwords must be changed at first
 sign-in. There is **no** self-service password reset — deliberately: the most commonly
 abused flow simply does not exist.

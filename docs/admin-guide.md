@@ -49,6 +49,12 @@ Hundreds of accounts can be created from a CSV file.
 - **`Disable`** — closes the account and ends its sessions. The records stay.
 - **`Reset password`** — generates a temporary password and shows it to you; you
   pass it on to the user. Changing it at first sign-in is mandatory.
+- **`Unlock sign-in`** — appears while wrong attempts have locked someone out, and
+  ends the lock early. Five wrong attempts lock one address out of one account for
+  15 minutes. Fifty from any number of addresses lock the account itself, except
+  for addresses its owner has signed in from in the last 90 days; the list then
+  shows it as `LOCKED`. Neither ends an open session. Wrong passwords never lock
+  the recovery account as a whole.
 - **`Reset 2FA`** — for when the user loses their phone. They need to set it up again.
 - **`Force logout`** — revokes all of their sessions.
 - **`Delete…`** — soft delete. An account with open cases cannot be deleted; hand
@@ -178,7 +184,9 @@ domain, and everything goes out from that address.
 
 **`Outbound Mail Settings`** at the bottom of the `Organisation Domain` screen:
 
-- **SMTP** — for any provider that allows password authentication.
+- **SMTP** — for any provider that allows password authentication. The connection
+  has to be encrypted: a server that offers neither implicit TLS nor STARTTLS is
+  refused, because the mailbox password would cross the network readable.
 - **Microsoft Graph** — for Microsoft 365. M365 turns SMTP authentication off by
   default; on those tenants SMTP does not work however correct the password is.
   Graph needs the **`Mail.Send`** permission on the app registration, with admin
@@ -292,8 +300,10 @@ outside service and says why.
 Who did what, when, and from which IP. Filterable by person, action, entity and date.
 
 **The audit trail is append-only at database level.** Updates and deletes are blocked
-by a rule — in the database itself, not through the application. This is also why
-users are soft-deleted rather than really deleted.
+by a rule — in the database itself, not through the application. In the Docker
+deployment the application also connects with a database role that has no right to
+change, delete or truncate the trail. This is also why users are soft-deleted
+rather than really deleted.
 
 ---
 
