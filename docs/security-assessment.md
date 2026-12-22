@@ -174,7 +174,10 @@ SCIM has its own rate limit.
 Secrets are in environment variables, not in the code. They are validated with zod at
 boot; a short JWT secret stops the process from starting. Swagger is **off in
 production**. helmet sets CSP, `frameAncestors 'none'`, `X-Content-Type-Options`,
-`Referrer-Policy`. The container runs as a non-root user.
+`Referrer-Policy`. The containers run on read-only images, without kernel
+capabilities and with `no-new-privileges`; all but the proxy and the on-demand
+backup run as a non-root user. `docker/compose.yml` says next to each exception why
+it is there.
 
 ---
 
