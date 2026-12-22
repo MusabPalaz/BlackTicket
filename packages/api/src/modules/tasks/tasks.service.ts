@@ -3,6 +3,7 @@ import type { CaseTask, Prisma } from '@prisma/client';
 import { AuditAction, CaseStatus, TaskStatus } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { assertAssignable } from '../cases/assignable';
 import type { ActorContext } from '../cases/cases.service';
 import type { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
@@ -59,12 +60,17 @@ export class TasksService {
     };
   }
 
-  private async openCaseOrThrow(caseId: string): Promise<{ id: string; status: string }> {
+  private async caseOrThrow(caseId: string): Promise<{ id: string; status: string }> {
     const row = await this.prisma.case.findFirst({
       where: { id: caseId, deletedAt: null },
       select: { id: true, status: true },
     });
     if (!row) throw new NotFoundException('Case not found');
+    return row;
+  }
+
+  private async openCaseOrThrow(caseId: string): Promise<{ id: string; status: string }> {
+    const row = await this.caseOrThrow(caseId);
     if (row.status === CaseStatus.CLOSED) {
       throw new BadRequestException('Reopen the case before changing its tasks.');
     }
@@ -78,6 +84,7 @@ export class TasksService {
   }
 
   async list(caseId: string) {
+    await this.caseOrThrow(caseId);
     const tasks = await this.prisma.caseTask.findMany({
       where: { caseId },
       include: TASK_INCLUDE,
@@ -88,6 +95,7 @@ export class TasksService {
 
   async create(caseId: string, dto: CreateTaskDto, actor: ActorContext) {
     await this.openCaseOrThrow(caseId);
+    if (dto.assigneeId) await assertAssignable(this.prisma, dto.assigneeId, 'tasks');
 
     const last = await this.prisma.caseTask.findFirst({
       where: { caseId },
@@ -125,6 +133,11 @@ export class TasksService {
   async update(taskId: string, dto: UpdateTaskDto, actor: ActorContext) {
     const existing = await this.taskOrThrow(taskId);
     await this.openCaseOrThrow(existing.caseId);
+    // Only a new assignee is checked: a task may keep the one it has after that
+    // account was disabled, and editing its title should still work.
+    if (dto.assigneeId && dto.assigneeId !== existing.assigneeId) {
+      await assertAssignable(this.prisma, dto.assigneeId, 'tasks');
+    }
 
     const now = new Date();
     const statusPatch: Prisma.CaseTaskUncheckedUpdateInput = {};
@@ -186,7 +199,8 @@ export class TasksService {
   }
 
   async listLogs(taskId: string) {
-    await this.taskOrThrow(taskId);
+    const task = await this.taskOrThrow(taskId);
+    await this.caseOrThrow(task.caseId);
     const logs = await this.prisma.taskLog.findMany({
       where: { taskId },
       include: { author: { select: { id: true, username: true, fullName: true } } },

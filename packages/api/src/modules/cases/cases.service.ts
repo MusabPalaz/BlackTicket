@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -25,6 +26,8 @@ import { TagsService } from './tags.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlaybooksService } from './playbooks.service';
 import { ObservablesService } from '../observables/observables.service';
+import { assertAssignable } from './assignable';
+import { caseNumberFromSearch } from './case-search';
 import { slaBreachedWhere } from './sla-breach';
 import type {
   AssignCaseDto,
@@ -195,12 +198,12 @@ export class CasesService {
 
     if (query.q) {
       const term = query.q.trim();
-      const asNumber = Number(term.replace(/\D/g, ''));
+      const number = caseNumberFromSearch(term);
       where.OR = [
         { title: { contains: term, mode: 'insensitive' } },
         { description: { contains: term, mode: 'insensitive' } },
         { tags: { has: term.toLowerCase() } },
-        ...(Number.isSafeInteger(asNumber) && asNumber > 0 ? [{ number: asNumber }] : []),
+        ...(number !== null ? [{ number }] : []),
       ];
     }
 
@@ -305,8 +308,9 @@ export class CasesService {
 
     if (dto.assigneeId) {
       this.assertMayAssignTo(actor.user.role as Role, actor.user.id, dto.assigneeId);
-      await this.assertAssignable(dto.assigneeId);
+      await assertAssignable(this.prisma, dto.assigneeId, 'cases');
     }
+    if (dto.categoryId) await this.assertCategoryExists(dto.categoryId);
     if (dto.mitre?.length) await this.assertTechniquesExist(dto.mitre);
 
     const sla = await this.computeSla(severity, occurredAt);
@@ -369,6 +373,7 @@ export class CasesService {
     if (row.status === CaseStatus.CLOSED) {
       throw new BadRequestException('Reopen the case before editing it.');
     }
+    if (dto.categoryId) await this.assertCategoryExists(dto.categoryId);
 
     // Assignment deliberately has its own endpoint: it carries its own
     // permission rule and is audited as ASSIGN rather than a generic UPDATE.
@@ -446,15 +451,9 @@ export class CasesService {
     }
   }
 
-  private async assertAssignable(userId: string): Promise<void> {
-    const target = await this.prisma.user.findFirst({
-      where: { id: userId, deletedAt: null, status: { in: ['ACTIVE', 'PENDING_ACTIVATION'] } },
-      select: { role: true },
-    });
-    if (!target) throw new BadRequestException('That account cannot take cases.');
-    if (target.role === 'READ_ONLY') {
-      throw new BadRequestException('Read-only accounts cannot be assigned cases.');
-    }
+  private async assertCategoryExists(id: string): Promise<void> {
+    const found = await this.prisma.category.count({ where: { id } });
+    if (found === 0) throw new BadRequestException('That category does not exist.');
   }
 
   private async assertTechniquesExist(ids: string[]): Promise<void> {
@@ -493,17 +492,27 @@ export class CasesService {
       }
     }
 
-    if (targetId) await this.assertAssignable(targetId);
+    if (targetId) await assertAssignable(this.prisma, targetId, 'cases');
 
-    const updated = await this.prisma.case.update({
-      where: { id },
+    /*
+     * Conditional on the assignee read above. The rules just applied were
+     * applied to that row, and between then and now somebody else may have
+     * taken the case; writing blindly would tell two analysts it is theirs.
+     */
+    const moved = await this.prisma.case.updateMany({
+      where: { id, deletedAt: null, assigneeId: row.assigneeId, status: row.status },
       data: {
         assigneeId: targetId,
         ...(targetId && row.status === CaseStatus.NEW ? { status: CaseStatus.IN_PROGRESS } : {}),
         ...(targetId ? this.firstResponsePatch(row) : {}),
       },
-      include: CASE_DETAIL_INCLUDE,
     });
+    if (moved.count === 0) {
+      throw new ConflictException(
+        'This case changed while you were assigning it. Reload it and try again.',
+      );
+    }
+    const updated = await this.loadOrThrow(id);
 
     await this.audit.record({
       action: AuditAction.ASSIGN,

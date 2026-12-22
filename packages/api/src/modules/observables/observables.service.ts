@@ -75,12 +75,17 @@ export class ObservablesService {
     };
   }
 
-  private async openCaseOrThrow(caseId: string) {
+  private async caseOrThrow(caseId: string) {
     const row = await this.prisma.case.findFirst({
       where: { id: caseId, deletedAt: null },
       select: { id: true, status: true },
     });
     if (!row) throw new NotFoundException('Case not found');
+    return row;
+  }
+
+  private async openCaseOrThrow(caseId: string) {
+    const row = await this.caseOrThrow(caseId);
     if (row.status === CaseStatus.CLOSED) {
       throw new BadRequestException('Reopen the case before changing its observables.');
     }
@@ -88,6 +93,7 @@ export class ObservablesService {
   }
 
   async listForCase(caseId: string) {
+    await this.caseOrThrow(caseId);
     const rows = await this.prisma.caseObservable.findMany({
       where: { caseId },
       include: CASE_OBSERVABLE_INCLUDE,

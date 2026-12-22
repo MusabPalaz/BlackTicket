@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { ApiKey, Prisma } from '@prisma/client';
+import type { Alert, ApiKey, Prisma } from '@prisma/client';
 import {
   AlertStatus,
   AuditAction,
@@ -54,6 +54,15 @@ export class AlertsService {
     };
   }
 
+  /** The answer to a sender whose alert is already here, or null when it is not. */
+  private async alreadyIngested(dto: IngestAlertDto) {
+    const existing = await this.prisma.alert.findUnique({
+      where: { source_externalId: { source: dto.source, externalId: dto.externalId } },
+      select: { id: true, status: true, caseId: true },
+    });
+    return existing ? { ...existing, duplicate: true } : null;
+  }
+
   /**
    * Accepts one alert from a SIEM.
    *
@@ -62,19 +71,8 @@ export class AlertsService {
    * response says which happened so the sender can tell.
    */
   async ingest(dto: IngestAlertDto, apiKey: ApiKey) {
-    const existing = await this.prisma.alert.findUnique({
-      where: { source_externalId: { source: dto.source, externalId: dto.externalId } },
-      select: { id: true, status: true, caseId: true },
-    });
-
-    if (existing) {
-      return {
-        id: existing.id,
-        duplicate: true,
-        status: existing.status,
-        caseId: existing.caseId,
-      };
-    }
+    const existing = await this.alreadyIngested(dto);
+    if (existing) return existing;
 
     const category = dto.category
       ? await this.prisma.category.findUnique({ where: { slug: dto.category.toLowerCase() } })
@@ -92,7 +90,10 @@ export class AlertsService {
       (id) => !knownTechniques.some((technique) => technique.id === id),
     );
 
-    const alert = await this.prisma.alert.create({
+    // A sender that gives up waiting retries while the first request is still
+    // running, so both can get past the check above. The unique index decides
+    // which one stores the alert; the other is told it was a duplicate.
+    const [alert] = await this.prisma.alert.createManyAndReturn({
       data: {
         externalId: dto.externalId,
         source: dto.source,
@@ -106,7 +107,13 @@ export class AlertsService {
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
         apiKeyId: apiKey.id,
       },
+      skipDuplicates: true,
     });
+    if (!alert) {
+      const winner = await this.alreadyIngested(dto);
+      if (winner) return winner;
+      throw new Error(`Alert ${dto.source}/${dto.externalId} was neither stored nor found`);
+    }
 
     await this.audit.record({
       action: AuditAction.ALERT_INGESTED,
@@ -200,26 +207,63 @@ export class AlertsService {
     return Array.isArray(alert.observables) ? (alert.observables as unknown as ObservableInputDto[]) : [];
   }
 
+  /**
+   * Takes an alert out of the queue before anything is made from it.
+   *
+   * Two analysts looking at the same queue open the same alert at the same
+   * moment, and checking the status first would let both through — one
+   * detection, two cases. The conditional write lets exactly one win.
+   */
+  private async claim(alert: Alert): Promise<void> {
+    const claimed = await this.prisma.alert.updateMany({
+      where: { id: alert.id, status: { not: AlertStatus.IMPORTED } },
+      data: { status: AlertStatus.IMPORTED },
+    });
+    if (claimed.count === 0) {
+      throw new BadRequestException('This alert is already part of a case.');
+    }
+  }
+
+  /** Puts a claimed alert back when the case it was claimed for did not happen. */
+  private async release(alert: Alert): Promise<void> {
+    await this.prisma.alert.updateMany({
+      where: { id: alert.id, status: AlertStatus.IMPORTED, caseId: null },
+      data: { status: alert.status },
+    });
+  }
+
   /** Turns an alert into a new case, carrying its indicators across. */
   async importToCase(id: string, dto: ImportAlertDto, actor: ActorContext) {
-    const alert = await this.prisma.alert.findUnique({ where: { id }, include: { category: true } });
+    const alert = await this.prisma.alert.findUnique({ where: { id } });
     if (!alert) throw new NotFoundException('Alert not found');
     if (alert.status === AlertStatus.IMPORTED) {
       throw new BadRequestException('This alert is already part of a case.');
     }
 
-    const created = await this.cases.create(
-      {
-        title: dto.title ?? alert.title,
-        description: alert.description,
-        severity: dto.severity ?? (alert.severity as Severity),
-        categoryId: alert.categoryId ?? undefined,
-        assigneeId: dto.assigneeId,
-        occurredAt: alert.occurredAt.toISOString(),
-        mitre: alert.mitre.length ? alert.mitre : undefined,
-      },
-      actor,
-    );
+    await this.claim(alert);
+
+    let created: Awaited<ReturnType<CasesService['create']>>;
+    try {
+      created = await this.cases.create(
+        {
+          title: dto.title ?? alert.title,
+          description: alert.description,
+          severity: dto.severity ?? (alert.severity as Severity),
+          categoryId: alert.categoryId ?? undefined,
+          assigneeId: dto.assigneeId,
+          occurredAt: alert.occurredAt.toISOString(),
+          mitre: alert.mitre.length ? alert.mitre : undefined,
+        },
+        actor,
+      );
+    } catch (error) {
+      await this.release(alert);
+      throw error;
+    }
+
+    // Linked as soon as there is a case to link to: whatever goes wrong while
+    // the indicators are added, the alert says where it went.
+    await this.prisma.alert.update({ where: { id }, data: { caseId: created.id } });
 
     // The source system is recorded so a case opened from an alert is
     // distinguishable from one an analyst typed by hand.
@@ -233,11 +277,6 @@ export class AlertsService {
       this.observablesOf(alert),
       actor,
     );
-
-    await this.prisma.alert.update({
-      where: { id },
-      data: { status: AlertStatus.IMPORTED, caseId: created.id },
-    });
 
     await this.audit.record({
       action: AuditAction.ALERT_IMPORTED,
@@ -272,16 +311,14 @@ export class AlertsService {
       throw new BadRequestException('Reopen the case before merging an alert into it.');
     }
 
+    await this.claim(alert);
+    await this.prisma.alert.update({ where: { id }, data: { caseId } });
+
     const observableResult = await this.observables.addToCase(
       caseId,
       this.observablesOf(alert),
       actor,
     );
-
-    await this.prisma.alert.update({
-      where: { id },
-      data: { status: AlertStatus.IMPORTED, caseId },
-    });
 
     await this.audit.record({
       action: AuditAction.ALERT_IMPORTED,
@@ -307,7 +344,15 @@ export class AlertsService {
       throw new BadRequestException('An imported alert cannot be dismissed.');
     }
 
-    await this.prisma.alert.update({ where: { id }, data: { status: AlertStatus.IGNORED } });
+    // Conditional, so a dismissal cannot overwrite an import that has just
+    // happened and leave a case whose alert says it was ignored.
+    const ignored = await this.prisma.alert.updateMany({
+      where: { id, status: { not: AlertStatus.IMPORTED } },
+      data: { status: AlertStatus.IGNORED },
+    });
+    if (ignored.count === 0) {
+      throw new BadRequestException('An imported alert cannot be dismissed.');
+    }
 
     await this.audit.record({
       action: AuditAction.ALERT_IGNORED,
@@ -336,7 +381,13 @@ export class AlertsService {
       throw new BadRequestException('Only an ignored alert can be put back in the queue.');
     }
 
-    await this.prisma.alert.update({ where: { id }, data: { status: AlertStatus.NEW } });
+    const restored = await this.prisma.alert.updateMany({
+      where: { id, status: AlertStatus.IGNORED },
+      data: { status: AlertStatus.NEW },
+    });
+    if (restored.count === 0) {
+      throw new BadRequestException('Only an ignored alert can be put back in the queue.');
+    }
 
     await this.audit.record({
       action: AuditAction.ALERT_RESTORED,

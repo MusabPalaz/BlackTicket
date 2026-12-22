@@ -1,6 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { AuditAction } from '@black-ticket/shared';
+import { AuditAction, CaseStatus } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -89,9 +89,12 @@ export class PlaybooksService {
   ): Promise<ApplyResult> {
     const row = await this.prisma.case.findFirst({
       where: { id: caseId, deletedAt: null },
-      select: { id: true, tags: true, category: { select: { slug: true } } },
+      select: { id: true, status: true, tags: true, category: { select: { slug: true } } },
     });
     if (!row) throw new NotFoundException('Case not found');
+    if (row.status === CaseStatus.CLOSED) {
+      throw new BadRequestException('Reopen the case before adding a playbook to it.');
+    }
 
     const templates =
       templateIds === 'auto'
