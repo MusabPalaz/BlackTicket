@@ -188,9 +188,13 @@ package that brings the dependency in still asks for the affected version:
 `effect` and `mysql2` under the Prisma CLI, and `glob` under the Nest CLI. Each can
 go once its parent moves on; `npm audit` says whether it was too early.
 
-After changing dependencies, check that `package-lock.json` has no
-`packages/*/node_modules` entries: the API image copies the root `node_modules`
-only, so a package placed there would be missing at runtime.
+`package-lock.json` must have no `packages/*/node_modules` entries: the API image
+copies the root `node_modules` only, so a package placed there would be missing at
+runtime. CI refuses such a lockfile. To repair one, delete those entries and run
+`npm install --package-lock-only`.
+
+CI runs `npm audit` on every change and once a week, since advisories also appear
+against code that has not changed. High and critical ones fail it.
 
 ---
 
