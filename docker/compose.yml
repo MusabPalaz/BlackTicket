@@ -9,9 +9,29 @@
 
 name: blackticket
 
+# What every container is started with: a read-only image, none of root's kernel
+# capabilities, and no way to gain any. A service that needs something back says
+# so itself. State goes to the volumes, scratch files to a tmpfs.
+#
+# The memory limits below are ceilings for a runaway process, not budgets. The
+# database has none, because it is what the others' limits protect.
+x-confined: &confined
+  read_only: true
+  cap_drop: ['ALL']
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 256
+
 services:
   db:
+    <<: *confined
     image: postgres:16-alpine
+    # The entrypoint would start as root only to hand the data directory to this
+    # user and switch to it. The volume already belongs to it, on existing
+    # installations too.
+    user: postgres
+    tmpfs: ['/tmp', '/var/run/postgresql']
+    # One process per connection.
+    pids_limit: 1024
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-blackticket}
@@ -44,6 +64,8 @@ services:
   # step and the backup hold the owner's password: an owner can truncate the
   # audit trail, so the API must not be one.
   migrate:
+    <<: *confined
+    tmpfs: ['/tmp']
     image: ${IMAGE_API:?IMAGE_API is required, see .env.example}:${TAG:-latest}
     restart: 'no'
     depends_on:
@@ -56,6 +78,9 @@ services:
     command: ['sh', '-c', 'npx prisma migrate deploy && node dist/app-role.cjs']
 
   api:
+    <<: *confined
+    tmpfs: ['/tmp']
+    mem_limit: 2g
     image: ${IMAGE_API:?IMAGE_API is required, see .env.example}:${TAG:-latest}
     restart: unless-stopped
     depends_on:
@@ -99,12 +124,25 @@ services:
       start_period: 30s
 
   web:
+    <<: *confined
+    # Set here and not in the image, so that either can be updated first. Docker
+    # lets any user bind port 80 inside a container.
+    user: nginx
+    tmpfs: ['/run', '/var/cache/nginx']
+    mem_limit: 256m
     image: ${IMAGE_WEB:?IMAGE_WEB is required, see .env.example}:${TAG:-latest}
     restart: unless-stopped
     expose:
       - '80'
 
   proxy:
+    <<: *confined
+    # Stays root: its volumes belong to root on existing installations, and
+    # server.key usually belongs to whoever copied it here, readable by nobody
+    # else. DAC_OVERRIDE is what lets it read that file. Not DAC_READ_SEARCH,
+    # which sounds narrower but can open files of the host.
+    cap_add: ['NET_BIND_SERVICE', 'DAC_OVERRIDE']
+    mem_limit: 512m
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
@@ -131,6 +169,10 @@ services:
   # inside a sidecar nobody watches is worse than one the host scheduler reports
   # on. See docker/README.md for the systemd timer.
   backup:
+    <<: *confined
+    # BACKUP_DIR may belong to any user of the host.
+    cap_add: ['DAC_OVERRIDE']
+    tmpfs: ['/tmp']
     image: postgres:16-alpine
     profiles: ['tools']
     depends_on:

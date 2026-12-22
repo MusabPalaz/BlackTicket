@@ -262,6 +262,8 @@ some extractors then produce a single file named `certs\README.txt` instead of a
 | Links in e-mails are wrong | `WEB_BASE_URL`, i.e. `PUBLIC_HOST`, is wrong |
 | An empty frame on a dashboard | The application refuses to be embedded in an iframe; add it **as a link** |
 | Slowness | `DATABASE_POOL_MAX`, and `docker compose stats` |
+| `Read-only file system` in a log | Containers can write to their volumes and `/tmp` only; see `x-confined` in `compose.yml` |
+| A container restarts with exit code 137 | It reached its `mem_limit` in `compose.yml` |
 
 Logs: `docker compose logs -f api`
 

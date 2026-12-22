@@ -22,7 +22,9 @@ RUN npm run build -w @black-ticket/shared \
  && npm run build -w @black-ticket/web
 
 # ------------------------------------------------------------------- runtime
-FROM nginx:1.27-alpine AS runtime
+# The stable branch. An even-numbered one stops being rebuilt, and so stops getting
+# security fixes, once the next is out: move up when that happens.
+FROM nginx:1.30-alpine AS runtime
 COPY --from=build /app/packages/web/dist /usr/share/nginx/html
 COPY docker/web-nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

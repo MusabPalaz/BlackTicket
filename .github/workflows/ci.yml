@@ -177,13 +177,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # This commit and the one before it: the base of a pull request, or
+          # what main was until now.
+          fetch-depth: 2
 
       - name: Build both images
         run: |
           docker build -f docker/Dockerfile.api -t blackticket-api:ci .
           docker build -f docker/Dockerfile.web -t blackticket-web:ci .
 
-      - name: Start the stack from an empty database
+      - name: Make a certificate and settings
         working-directory: docker
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=localhost' \
@@ -200,22 +203,37 @@ jobs:
           JWT_REFRESH_SECRET=$(openssl rand -hex 32)
           TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)
           EOF
-          docker compose up -d
+          echo "SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
-      - name: Seed it and sign in through the proxy
+      - name: Install from nothing
         working-directory: docker
         run: |
-          password=$(openssl rand -hex 16)
-          docker compose run --rm -T -e SEED_ADMIN_PASSWORD="$password" api node dist/seed.cjs
-          site() { curl -sS --cacert certs/server.crt "$@"; }
-          # Fails unless the answer contains the text, and then shows the answer.
-          expect() { grep -qF -- "$1" <<< "$2" || { echo "expected '$1', got: $2"; exit 1; }; }
+          docker compose up -d
+          docker compose run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
+          bash ../.github/scripts/check-stack.sh
 
-          site -f --retry 30 --retry-delay 2 --retry-all-errors https://localhost/api/v1/health
-          expect '<div id="root">' "$(site https://localhost/cases)"
-          expect accessToken "$(site https://localhost/api/v1/auth/login \
-            -H 'Content-Type: application/json' \
-            -d "{\"username\":\"admin\",\"password\":\"$password\"}")"
+      - name: Back up and restore
+        # As in docker/README.md. update.sh will not go on without a backup.
+        working-directory: docker
+        run: |
+          docker compose run --rm -T backup
+          docker compose stop api
+          docker compose exec -T db pg_restore -U blackticket -d blackticket \
+            --clean --if-exists --no-owner < "$(ls backups/*.dump)"
+          docker compose up -d
+          bash ../.github/scripts/check-stack.sh
+
+      - name: Update an installation of the previous commit
+        # Its volumes were written by the containers as they were set up then.
+        working-directory: docker
+        run: |
+          docker compose down --volumes
+          git show HEAD^:docker/compose.yml > compose.previous.yml
+          docker compose -f compose.previous.yml up -d
+          docker compose -f compose.previous.yml run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
+          bash ../.github/scripts/check-stack.sh
+          docker compose up -d
+          bash ../.github/scripts/check-stack.sh
 
       - name: Stack log
         if: failure()
