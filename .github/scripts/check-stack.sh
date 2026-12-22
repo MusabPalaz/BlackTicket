@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Checks a running stack from outside, through the proxy: the API answers, the
 # application page is served and the seeded administrator can sign in. Run from
-# docker/, with SEED_ADMIN_PASSWORD set.
+# the directory with compose.yml, with SEED_ADMIN_PASSWORD set. The port is the one
+# in compose.override.yml.
 set -euo pipefail
+
+origin=https://localhost:18443
 
 site() { curl -sS --cacert certs/server.crt "$@"; }
 
@@ -14,10 +17,10 @@ expect() {
   fi
 }
 
-site -f --retry 30 --retry-delay 2 --retry-all-errors https://localhost/api/v1/health
+site -f --retry 30 --retry-delay 2 --retry-all-errors "$origin/api/v1/health"
 echo
-expect '<div id="root">' "$(site https://localhost/cases)"
-expect accessToken "$(site https://localhost/api/v1/auth/login \
+expect '<div id="root">' "$(site "$origin/cases")"
+expect accessToken "$(site "$origin/api/v1/auth/login" \
   -H 'Content-Type: application/json' \
   -d "{\"username\":\"admin\",\"password\":\"$SEED_ADMIN_PASSWORD\"}")"
 

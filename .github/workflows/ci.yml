@@ -189,6 +189,7 @@ jobs:
       - name: Make a certificate and settings
         working-directory: docker
         run: |
+          cp ../.github/scripts/compose.override.yml .
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=localhost' \
             -addext 'subjectAltName=DNS:localhost' \
             -keyout certs/server.key -out certs/server.crt
@@ -229,8 +230,8 @@ jobs:
         run: |
           docker compose down --volumes
           git show HEAD^:docker/compose.yml > compose.previous.yml
-          docker compose -f compose.previous.yml up -d
-          docker compose -f compose.previous.yml run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
+          docker compose -f compose.previous.yml -f compose.override.yml up -d
+          docker compose -f compose.previous.yml -f compose.override.yml run --rm -T -e SEED_ADMIN_PASSWORD api node dist/seed.cjs
           bash ../.github/scripts/check-stack.sh
           docker compose up -d
           bash ../.github/scripts/check-stack.sh
@@ -239,5 +240,6 @@ jobs:
         if: failure()
         working-directory: docker
         run: |
+          sudo ss -ltnp
           docker compose ps -a
           docker compose logs --tail 100

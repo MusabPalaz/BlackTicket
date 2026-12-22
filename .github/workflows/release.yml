@@ -89,10 +89,12 @@ jobs:
 
       - name: Follow the guide
         run: |
+          sudo ss -ltnp
           (cd dist && sha256sum --check SHA256SUMS)
           unzip -q dist/*.zip -d "$INSTALL_DIR"
           cd "$INSTALL_DIR"
           bash "$GITHUB_WORKSPACE/.github/scripts/new-install.sh"
+          cp "$GITHUB_WORKSPACE/.github/scripts/compose.override.yml" .
           for f in images/*.tar; do docker load -i "$f"; done
           # A server without internet access could not pull what is missing.
           docker compose up -d --pull never
@@ -103,7 +105,11 @@ jobs:
 
       - name: Stack log
         if: failure()
-        run: cd "$INSTALL_DIR" && docker compose ps -a && docker compose logs --tail 100
+        run: |
+          sudo ss -ltnp
+          cd "$INSTALL_DIR"
+          docker compose ps -a
+          docker compose logs --tail 100
 
   update:
     name: Update the previous release
@@ -122,6 +128,7 @@ jobs:
 
       - name: Install the previous release
         run: |
+          sudo ss -ltnp
           # Bundles from before this workflow were not tagged. This commit of
           # October 2026 is the last one whose message speaks of one, v1.1.0.
           if ! previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null); then
@@ -138,6 +145,7 @@ jobs:
           cd "$INSTALL_DIR"
           sed -i "s|^TAG=.*|TAG=$previous|; s|^IMAGE_API=.*|IMAGE_API=blackticket/api|; s|^IMAGE_WEB=.*|IMAGE_WEB=blackticket/web|" .env.example
           bash "$GITHUB_WORKSPACE/.github/scripts/new-install.sh"
+          cp "$GITHUB_WORKSPACE/.github/scripts/compose.override.yml" .
           docker compose up -d
           SEED_ADMIN_PASSWORD=$(openssl rand -hex 16)
           echo "SEED_ADMIN_PASSWORD=$SEED_ADMIN_PASSWORD" >> "$GITHUB_ENV"
@@ -160,7 +168,11 @@ jobs:
 
       - name: Stack log
         if: failure()
-        run: cd "$INSTALL_DIR" && docker compose ps -a && docker compose logs --tail 100
+        run: |
+          sudo ss -ltnp
+          cd "$INSTALL_DIR"
+          docker compose ps -a
+          docker compose logs --tail 100
 
   draft:
     name: Draft the release
