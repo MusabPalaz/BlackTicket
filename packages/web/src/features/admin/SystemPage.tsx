@@ -47,7 +47,8 @@ const TARGETS: { key: Target; label: string; detail: string }[] = [
   {
     key: 'deletedUsers',
     label: 'Deleted accounts',
-    detail: 'Accounts already removed, past the window.',
+    detail:
+      'Accounts already removed, past the window. One that appears on a case or in the audit trail is kept, so the record can still name who it was.',
   },
   {
     key: 'expiredSessions',

@@ -9,6 +9,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SettingsService } from '../settings/settings.service';
+import { purgeableUsersWhere } from './purgeable-users';
 
 export interface HousekeepingResult {
   ssoLoginAttempts: number;
@@ -156,11 +157,9 @@ export class HousekeepingService {
       });
       result.softDeletedCases = cases.count;
 
-      // Users after cases: an account holding a soft-deleted case cannot be
-      // removed while that case still references it.
-      const users = await this.prisma.user.deleteMany({
-        where: { deletedAt: { not: null, lt: softCutoff } },
-      });
+      // Users after cases: an account holding a soft-deleted case is kept
+      // while that case still references it.
+      const users = await this.prisma.user.deleteMany({ where: purgeableUsersWhere(softCutoff) });
       result.softDeletedUsers = users.count;
     }
 
@@ -215,9 +214,7 @@ export class HousekeepingService {
       result.softDeletedCases = await this.prisma.case.count({
         where: { deletedAt: { not: null, lt: softCutoff } },
       });
-      result.softDeletedUsers = await this.prisma.user.count({
-        where: { deletedAt: { not: null, lt: softCutoff } },
-      });
+      result.softDeletedUsers = await this.prisma.user.count({ where: purgeableUsersWhere(softCutoff) });
     }
 
     /*

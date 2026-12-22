@@ -699,7 +699,8 @@ model AuditLog {
   id String @id @default(uuid()) @db.Uuid
 
   actorId        String? @db.Uuid
-  actor          User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// Restrict, not SetNull: clearing it would be an UPDATE on this table.
+  actor          User?   @relation(fields: [actorId], references: [id], onDelete: Restrict)
   actorIp        String?
   actorUserAgent String?
 

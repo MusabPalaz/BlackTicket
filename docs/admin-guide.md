@@ -337,6 +337,13 @@ means "invisible", and a case carries the record of an investigation; turning th
 into permanent deletion on a timer is the organisation's decision, not the product's
 default.
 
+Turning it on does not remove every deleted account. One that opened a case, wrote a
+note or appears in the audit trail is part of a record that is kept, and the record
+has to be able to say who it was; that account stays, invisible and unable to sign in.
+What goes is accounts that were created or imported and never used. The same holds for
+the manual clean-up on the `System Health` screen, and both show the number that will
+really go.
+
 ### The audit trail is a separate matter
 
 The audit trail is **append-only at database level**, and that affects retention too:

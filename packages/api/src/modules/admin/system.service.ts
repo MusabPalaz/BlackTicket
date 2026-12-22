@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TotpService } from '../auth/totp.service';
 import { UsersService } from '../users/users.service';
+import { purgeableUsersWhere } from './purgeable-users';
 import type { AdminActor } from './users-admin.service';
 
 /** What a purge is allowed to touch, and how it finds the rows. */
@@ -111,7 +112,7 @@ export class SystemService {
     const cutoff = new Date(Date.now() - olderThanDays * 86_400_000);
 
     const [deletedUsers, deletedCases, expiredSessions, readNotifications] = await Promise.all([
-      this.prisma.user.count({ where: { deletedAt: { not: null, lt: cutoff } } }),
+      this.prisma.user.count({ where: purgeableUsersWhere(cutoff) }),
       this.prisma.case.count({ where: { deletedAt: { not: null, lt: cutoff } } }),
       this.prisma.refreshToken.count({
         where: { OR: [{ expiresAt: { lt: cutoff } }, { revokedAt: { not: null, lt: cutoff } }] },
@@ -142,9 +143,7 @@ export class SystemService {
     let removed: number;
 
     if (target === 'deletedUsers') {
-      const { count } = await this.prisma.user.deleteMany({
-        where: { deletedAt: { not: null, lt: cutoff } },
-      });
+      const { count } = await this.prisma.user.deleteMany({ where: purgeableUsersWhere(cutoff) });
       removed = count;
     } else if (target === 'deletedCases') {
       const { count } = await this.prisma.case.deleteMany({
