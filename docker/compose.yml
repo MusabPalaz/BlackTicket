@@ -39,6 +39,10 @@ services:
   # the code that talks to it. `migrate deploy` only ever applies pending
   # migrations in order — it never resets, and it is the only Prisma command
   # this deployment runs.
+  #
+  # It then creates the role the API connects with and sets its rights. Only this
+  # step and the backup hold the owner's password: an owner can truncate the
+  # audit trail, so the API must not be one.
   migrate:
     image: ${IMAGE_API:?IMAGE_API is required, see .env.example}:${TAG:-latest}
     restart: 'no'
@@ -47,7 +51,9 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-blackticket}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-blackticket}
-    command: ['npx', 'prisma', 'migrate', 'deploy']
+      APP_DB_USER: ${APP_DB_USER:-blackticket_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required, see .env.example}
+    command: ['sh', '-c', 'npx prisma migrate deploy && node dist/app-role.cjs']
 
   api:
     image: ${IMAGE_API:?IMAGE_API is required, see .env.example}:${TAG:-latest}
@@ -63,7 +69,7 @@ services:
       APP_VERSION: ${TAG:-latest}
       API_PORT: '3000'
       API_PREFIX: /api/v1
-      DATABASE_URL: postgresql://${POSTGRES_USER:-blackticket}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-blackticket}
+      DATABASE_URL: postgresql://${APP_DB_USER:-blackticket_app}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-blackticket}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-50}
       # One origin, so this is the same host the browser is on.
       CORS_ORIGINS: https://${PUBLIC_HOST}

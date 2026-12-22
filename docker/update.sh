@@ -51,6 +51,20 @@ if [ $# -ge 1 ]; then
   fi
 fi
 
+# Releases from before the API had a database role of its own have no password for
+# it. Nobody ever types this one, so it is made here rather than asked for: the
+# migration step creates the role with it.
+if ! grep -q '^APP_DB_PASSWORD=.' .env; then
+  echo "Generating APP_DB_PASSWORD in .env"
+  generated=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
+  if grep -q '^APP_DB_PASSWORD=' .env; then
+    sed -i "s/^APP_DB_PASSWORD=.*/APP_DB_PASSWORD=$generated/" .env
+  else
+    # The leading newline is for a file whose last line does not end in one.
+    printf '\nAPP_DB_PASSWORD=%s\n' "$generated" >> .env
+  fi
+fi
+
 echo "==> Backing up before anything changes"
 docker compose run --rm backup
 

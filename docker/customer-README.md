@@ -50,11 +50,19 @@ file, the certificate's CN/SAN, and, if you use single sign-on, the redirect URI
 registered with your identity provider. If one is an IP and another a name,
 sign-in and the links in e-mails break.
 
-`POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
-`TOTP_ENCRYPTION_KEY` — generate all four:
+`JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `TOTP_ENCRYPTION_KEY` — generate each
+one separately:
 
 ```bash
 openssl rand -base64 48
+```
+
+`POSTGRES_PASSWORD`, `APP_DB_PASSWORD` — the two database passwords, one for
+maintenance and one for the application. Generate each one separately, in this
+form:
+
+```bash
+openssl rand -hex 32
 ```
 
 > ## ⚠ TOTP_ENCRYPTION_KEY cannot be recovered if lost
@@ -67,7 +75,7 @@ openssl rand -base64 48
 > everyone, single sign-on does not work and mail cannot be sent, with no way
 > to recover any of it.
 >
-> **Store all four in your organisation's password vault, and never in the same
+> **Store all five in your organisation's password vault, and never in the same
 > place as the backups.** A single stolen folder must not yield both the data
 > and the key.
 
@@ -161,7 +169,8 @@ domain and lock it. Every account created after the lock must be in that domain.
 sh update.sh
 ```
 
-In order, the script **backs up first**, fetches the new images (from the
+If your `.env` is from a release without `APP_DB_PASSWORD`, the script generates
+one and adds it. Then, in order, it **backs up first**, fetches the new images (from the
 registry or from the `images/` folder), updates the database schema, then
 restarts the application and confirms that it is healthy. Once signed in, the
 foot of the sidebar shows the release now running, e.g. `Black Ticket v1.4.0`.

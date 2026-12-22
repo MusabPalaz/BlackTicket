@@ -18,7 +18,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset",
-    "build:seed": "esbuild prisma/seed.ts --bundle --platform=node --target=node22 --format=cjs --packages=external --outfile=dist/seed.cjs"
+    "build:seed": "esbuild prisma/seed.ts --bundle --platform=node --target=node22 --format=cjs --packages=external --outfile=dist/seed.cjs",
+    "build:app-role": "esbuild prisma/app-role.ts --bundle --platform=node --target=node22 --format=cjs --packages=external --outfile=dist/app-role.cjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

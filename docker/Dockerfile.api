@@ -31,10 +31,11 @@ COPY packages/api packages/api
 RUN npm run build -w @black-ticket/shared \
  && npx prisma generate --schema packages/api/prisma/schema.prisma \
  && npm run build -w @black-ticket/api \
- && npm run build:seed -w @black-ticket/api
+ && npm run build:seed -w @black-ticket/api \
+ && npm run build:app-role -w @black-ticket/api
 
-# The seed is bundled rather than transpiled: it imports from src/ and prisma/,
-# neither of which reaches the runtime image, and it has to run with plain
+# The seed and the role script are bundled rather than transpiled: they live in
+# prisma/, the seed imports from src/ too, and both have to run with plain
 # `node` because tsx is a dev dependency and is pruned away below.
 
 # Drop everything the runtime does not need. Prisma's CLI is deliberately kept:

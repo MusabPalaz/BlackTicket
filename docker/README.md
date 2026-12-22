@@ -44,8 +44,16 @@ secret store:
 openssl rand -base64 48   # JWT_ACCESS_SECRET
 openssl rand -base64 48   # JWT_REFRESH_SECRET
 openssl rand -base64 48   # TOTP_ENCRYPTION_KEY
-openssl rand -base64 32   # POSTGRES_PASSWORD
+openssl rand -hex 32      # POSTGRES_PASSWORD
+openssl rand -hex 32      # APP_DB_PASSWORD
 ```
+
+The two database passwords are hex because they go into a connection URL, where a
+`/` from base64 ends the host name.
+
+`POSTGRES_USER` owns the tables and is used only by the migration step and the
+backup. The API connects as `APP_DB_USER`, which the migration step creates: it
+can add to the audit trail but not change, delete or truncate it.
 
 > ### TOTP_ENCRYPTION_KEY cannot be recovered
 >
@@ -118,6 +126,8 @@ sh update.sh v1.4.0      # to a specific release
 
 The order of the script is not accidental:
 
+0. An installation from before the API had its own database role gets an
+   `APP_DB_PASSWORD` generated into `.env`.
 1. **It backs up first.** Prisma has no down-migrations; if a release turns out
    wrong, the way back is a restore, and a backup taken *after* the migration is
    no way back.
