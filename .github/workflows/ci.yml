@@ -1,0 +1,225 @@
+# Everything a change has to pass: static checks and unit tests, dependency
+# advisories, the end-to-end suites against a real PostgreSQL, and the images
+# started as the deployment starts them.
+#
+# Actions are pinned by commit, like in cla.yml: a tag can be moved.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Advisories are published against code that has not changed.
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push replaces the run of an older one, except on main, where every
+  # commit keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Named explicitly so that a failure inside a pipe fails the step.
+    shell: bash
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  checks:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Every dependency is installed at the root
+        # The API image copies the root node_modules only. A package npm nests
+        # under packages/ passes every other check here and is missing in it.
+        run: |
+          if grep -nE '"packages/[^"]+/node_modules/' package-lock.json; then
+            echo '::error file=package-lock.json::These packages would be missing from the API image. See "Dependency advisories" in docs/security-assessment.md.'
+            exit 1
+          fi
+
+      - run: npm ci
+      - name: Generate the Prisma client
+        run: npm run db:generate -w @black-ticket/api
+      - name: Build shared
+        run: npm run build -w @black-ticket/shared
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Lower severities are printed but do not stop a change.
+      - run: npm audit --audit-level=high
+
+  e2e:
+    name: End to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: blackticket
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: blackticket
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U blackticket -d blackticket"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The owner, as the compose file's migration step has it. The API itself is
+      # started with the restricted role further down.
+      DATABASE_URL: postgresql://blackticket:ci@localhost:5432/blackticket
+      APP_DB_PASSWORD: ci-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      - name: Build the API
+        run: |
+          npm run db:generate -w @black-ticket/api
+          npm run build -w @black-ticket/shared
+          npm run build -w @black-ticket/api
+          npm run build:app-role -w @black-ticket/api
+
+      - name: Make throwaway secrets
+        run: |
+          for name in JWT_ACCESS_SECRET JWT_REFRESH_SECRET TOTP_ENCRYPTION_KEY SEED_ADMIN_PASSWORD SEED_RECOVERY_PASSWORD BT_ADMIN_PASS; do
+            echo "$name=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          done
+
+      - name: Migrate an empty database and seed it
+        working-directory: packages/api
+        run: |
+          npx prisma migrate deploy
+          npm run db:seed
+
+      - name: The migrations produce the schema
+        # Exits with 2 when schema.prisma was changed without a migration.
+        working-directory: packages/api
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Start the API with its restricted role
+        working-directory: packages/api
+        env:
+          NODE_ENV: production
+          # The suites sign in far more often than people do.
+          RATE_LIMIT_GLOBAL_PER_MIN: '100000'
+          RATE_LIMIT_LOGIN_PER_MIN: '10000'
+          RATE_LIMIT_LOGIN_FAILURES_PER_IP_PER_MIN: '10000'
+          RATE_LIMIT_REAUTH_PER_MIN: '10000'
+          RATE_LIMIT_INGEST_PER_MIN: '10000'
+        run: |
+          node dist/app-role.cjs
+          export DATABASE_URL="postgresql://blackticket_app:$APP_DB_PASSWORD@localhost:5432/blackticket"
+          nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 < /dev/null &
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/api/v1/health
+
+      - name: Run the suites
+        working-directory: packages/api
+        run: |
+          npx tsx scripts/e2e-setup.ts
+          failed=''
+          for suite in phase2 phase3 phase4 phase5 phase55; do
+            echo "::group::$suite"
+            npx tsx "scripts/$suite-e2e.ts" || failed="$failed $suite"
+            echo '::endgroup::'
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
+
+      - name: API log
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/api.log"
+
+  images:
+    name: Images and compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build both images
+        run: |
+          docker build -f docker/Dockerfile.api -t blackticket-api:ci .
+          docker build -f docker/Dockerfile.web -t blackticket-web:ci .
+
+      - name: Start the stack from an empty database
+        working-directory: docker
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost' \
+            -keyout certs/server.key -out certs/server.crt
+          cat > .env <<EOF
+          PUBLIC_HOST=localhost
+          IMAGE_API=blackticket-api
+          IMAGE_WEB=blackticket-web
+          TAG=ci
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          APP_DB_PASSWORD=$(openssl rand -hex 32)
+          JWT_ACCESS_SECRET=$(openssl rand -hex 32)
+          JWT_REFRESH_SECRET=$(openssl rand -hex 32)
+          TOTP_ENCRYPTION_KEY=$(openssl rand -hex 32)
+          EOF
+          docker compose up -d
+
+      - name: Seed it and sign in through the proxy
+        working-directory: docker
+        run: |
+          password=$(openssl rand -hex 16)
+          docker compose run --rm -T -e SEED_ADMIN_PASSWORD="$password" api node dist/seed.cjs
+          site() { curl -sS --cacert certs/server.crt "$@"; }
+          # Fails unless the answer contains the text, and then shows the answer.
+          expect() { grep -qF -- "$1" <<< "$2" || { echo "expected '$1', got: $2"; exit 1; }; }
+
+          site -f --retry 30 --retry-delay 2 --retry-all-errors https://localhost/api/v1/health
+          expect '<div id="root">' "$(site https://localhost/cases)"
+          expect accessToken "$(site https://localhost/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"$password\"}")"
+
+      - name: Stack log
+        if: failure()
+        working-directory: docker
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 100

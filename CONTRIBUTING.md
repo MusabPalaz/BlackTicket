@@ -38,6 +38,11 @@ npm run test
 npm run lint
 ```
 
+GitHub runs these on every pull request, together with `npm audit` (a high or
+critical advisory fails it), the end-to-end suites against an empty PostgreSQL,
+and a build of both images that is then started with `docker/compose.yml`. The
+steps are in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
 - Keep changes focused; one concern per pull request.
 - Database changes go in a new Prisma migration. Never edit a migration that has
   already been released: installations apply them in order and cannot undo them.
