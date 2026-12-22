@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { CasesModule } from '../cases/cases.module';
 import { ObservablesModule } from '../observables/observables.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -10,6 +10,7 @@ import { SlaController } from '../sla/sla.controller';
 import { AlertsService } from './alerts.service';
 import { AlertsController } from './alerts.controller';
 import { IngestController } from './ingest.controller';
+import { storableJsonBody } from './storable-json';
 
 @Module({
   imports: [CasesModule, ObservablesModule, NotificationsModule],
@@ -17,4 +18,8 @@ import { IngestController } from './ingest.controller';
   providers: [AlertsService, ApiKeysService, ApiKeyGuard, SlaService],
   exports: [AlertsService, SlaService],
 })
-export class AlertsModule {}
+export class AlertsModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(storableJsonBody).forRoutes(IngestController);
+  }
+}

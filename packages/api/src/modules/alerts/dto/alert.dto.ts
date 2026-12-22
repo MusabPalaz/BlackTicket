@@ -74,7 +74,10 @@ export class IngestAlertDto {
   @IsString({ each: true })
   mitre?: string[];
 
-  @ApiPropertyOptional({ description: 'Raw payload from the source, stored verbatim' })
+  @ApiPropertyOptional({
+    description:
+      'Raw payload from the source, stored as sent. NUL and unpaired surrogates become U+FFFD; nesting beyond 100 levels is cut.',
+  })
   @IsOptional()
   @IsObject()
   raw?: Record<string, unknown>;
