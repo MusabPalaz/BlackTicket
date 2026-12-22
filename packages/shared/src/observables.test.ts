@@ -12,6 +12,7 @@ import {
   normalizeObservable,
   normalizeRegistryKey,
   normalizeUrl,
+  normalizeWhitelistPattern,
   refang,
 } from './observables';
 
@@ -287,5 +288,33 @@ describe('whitelist matching', () => {
   it('never matches across types', () => {
     const rules = [{ type: ObservableType.DOMAIN, pattern: 'evil.com', isCidr: false }];
     expect(isWhitelisted({ type: ObservableType.URL, normalized: 'evil.com' }, rules)).toBe(false);
+  });
+
+  it('stores an exact rule so that it matches the indicator it was written for', () => {
+    const typed: [ObservableType, string][] = [
+      [ObservableType.MUTEX, 'Global\\CorpAgent'],
+      [ObservableType.USER_AGENT, 'CorpScanner/2.1 (Internal)'],
+      [ObservableType.URL, 'https://Intranet.example/Reports/Daily'],
+      [ObservableType.REGISTRY_KEY, 'HKLM\\Software\\Corp'],
+      [ObservableType.DOMAIN, 'Corp[.]example'],
+    ];
+    for (const [type, value] of typed) {
+      const rule = normalizeWhitelistPattern(type, value, false);
+      if (!rule.ok) throw new Error(rule.reason);
+      const rules = [{ type, pattern: rule.pattern, isCidr: false }];
+      expect(isWhitelisted({ type, normalized: normalized(type, value)! }, rules), value).toBe(true);
+    }
+  });
+
+  it('still honours rules stored in lower case', () => {
+    const rules = [{ type: ObservableType.MUTEX, pattern: 'global\\corpagent', isCidr: false }];
+    const observable = { type: ObservableType.MUTEX, normalized: 'Global\\CorpAgent' };
+    expect(isWhitelisted(observable, rules)).toBe(true);
+  });
+
+  it('refuses a rule that could never match', () => {
+    expect(normalizeWhitelistPattern(ObservableType.DOMAIN, '10.0.0.0/8', true).ok).toBe(false);
+    expect(normalizeWhitelistPattern(ObservableType.IP, '10.0.0.0/40', true).ok).toBe(false);
+    expect(normalizeWhitelistPattern(ObservableType.IP, 'not an address', false).ok).toBe(false);
   });
 });

@@ -463,14 +463,49 @@ export interface WhitelistRule {
 }
 
 /**
+ * The spelling a rule is stored in, or why it cannot be one.
+ *
+ * An exact rule is compared with normalised indicators, so it has to be put
+ * through the same normalisation: `HKLM\Run` or `corp[.]example` as typed
+ * would never equal anything, and the rule would look active while doing
+ * nothing.
+ */
+export function normalizeWhitelistPattern(
+  type: ObservableType,
+  pattern: string,
+  isCidr: boolean,
+): { ok: true; pattern: string } | { ok: false; reason: string } {
+  const raw = pattern.trim();
+
+  if (isCidr) {
+    if (type !== ObservableType.IP) {
+      return { ok: false, reason: 'CIDR rules only apply to IP observables.' };
+    }
+    return isValidIpv4Cidr(raw)
+      ? { ok: true, pattern: raw }
+      : { ok: false, reason: 'That is not a valid IPv4 CIDR block, e.g. 10.0.0.0/8.' };
+  }
+  if (raw.startsWith('*.')) return { ok: true, pattern: raw.toLowerCase() };
+
+  const check = normalizeObservable(type, raw);
+  return check.ok
+    ? { ok: true, pattern: check.value.normalized }
+    : { ok: false, reason: check.reason };
+}
+
+/**
  * Whether an indicator should be excluded from correlation.
  *
  * Supports exact matches, IPv4 CIDR blocks and `*.example.com` suffixes.
+ * Letter case is ignored even for the types that keep it: rules used to be
+ * stored in lower case whatever their type, and those have to match as well.
  */
 export function isWhitelisted(
   observable: { type: ObservableType; normalized: string },
   rules: readonly WhitelistRule[],
 ): boolean {
+  const value = observable.normalized.toLowerCase();
+
   return rules.some((rule) => {
     if (rule.type !== observable.type) return false;
 
@@ -481,11 +516,9 @@ export function isWhitelisted(
     const pattern = rule.pattern.trim().toLowerCase();
     if (pattern.startsWith('*.')) {
       const suffix = pattern.slice(1); // ".example.com"
-      return (
-        observable.normalized.endsWith(suffix) || observable.normalized === pattern.slice(2)
-      );
+      return value.endsWith(suffix) || value === pattern.slice(2);
     }
 
-    return observable.normalized === pattern;
+    return value === pattern;
   });
 }

@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -18,8 +19,7 @@ import {
   AuditAction,
   ObservableType,
   Permission,
-  isValidIpv4Cidr,
-  normalizeObservable,
+  normalizeWhitelistPattern,
 } from '@black-ticket/shared';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -64,22 +64,14 @@ export class WhitelistController {
   @Post()
   @ApiOperation({ summary: 'Add a whitelist rule' })
   async create(@Body() dto: CreateWhitelistRuleDto, @CurrentUser() user: User, @Req() request: Request) {
-    const isCidr = dto.isCidr ?? dto.pattern.includes('/');
-    const pattern = dto.pattern.trim().toLowerCase();
+    // Only an address can be a block: a URL or a user agent has slashes too.
+    const isCidr = dto.isCidr ?? (dto.type === ObservableType.IP && dto.pattern.includes('/'));
 
     // A rule that does not parse would silently never match, leaving an
     // administrator convinced an indicator is excluded when it is not.
-    if (isCidr) {
-      if (dto.type !== ObservableType.IP) {
-        throw new BadRequestException('CIDR rules only apply to IP observables.');
-      }
-      if (!isValidIpv4Cidr(pattern)) {
-        throw new BadRequestException('That is not a valid IPv4 CIDR block, e.g. 10.0.0.0/8.');
-      }
-    } else if (!pattern.startsWith('*.')) {
-      const check = normalizeObservable(dto.type, pattern);
-      if (!check.ok) throw new BadRequestException(check.reason);
-    }
+    const check = normalizeWhitelistPattern(dto.type, dto.pattern, isCidr);
+    if (!check.ok) throw new BadRequestException(check.reason);
+    const { pattern } = check;
 
     const rule = await this.prisma.correlationWhitelist.upsert({
       where: { type_pattern: { type: dto.type, pattern } },
@@ -106,7 +98,10 @@ export class WhitelistController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove a whitelist rule' })
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User, @Req() request: Request) {
-    const rule = await this.prisma.correlationWhitelist.delete({ where: { id } });
+    const rule = await this.prisma.correlationWhitelist.findUnique({ where: { id } });
+    if (!rule) throw new NotFoundException('Whitelist rule not found');
+
+    await this.prisma.correlationWhitelist.deleteMany({ where: { id } });
     this.correlation.invalidateWhitelist();
 
     await this.audit.record({
