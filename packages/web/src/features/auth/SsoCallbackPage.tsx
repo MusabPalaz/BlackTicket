@@ -61,6 +61,7 @@ export function SsoCallbackPage() {
       description={
         error ? 'The identity provider answered, but the session could not be created.' : undefined
       }
+      settled
       footer="Every sign-in is written to the audit trail."
     >
       {error ? (

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { api, ApiError } from '@/lib/api';
@@ -17,6 +19,7 @@ export function ProfilePage() {
   const user = useAuthStore((state) => state.user);
   const refreshUser = useAuthStore((state) => state.refreshUser);
   const clearSession = useAuthStore((state) => state.clearSession);
+  const navigate = useNavigate();
   const confirm = useConfirm();
 
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +100,12 @@ export function ProfilePage() {
 
   const signOutEverywhere = useMutation({
     mutationFn: () => api.post('/auth/logout', {}),
-    onSuccess: () => clearSession(),
+    onSuccess: () => {
+      // Leaving on purpose, so whoever signs in next starts on the dashboard. The
+      // guard on this route also redirects, asking to come back here: let it go first.
+      flushSync(() => clearSession());
+      navigate('/login', { replace: true });
+    },
   });
 
   return (

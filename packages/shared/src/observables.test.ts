@@ -29,6 +29,8 @@ describe('refang', () => {
     expect(refang('user[at]example[.]com')).toBe('user@example.com');
     expect(refang('1.2.3[.]4')).toBe('1.2.3.4');
     expect(refang('evil{.}com')).toBe('evil.com');
+    expect(refang('user at example.com')).toBe('user@example.com');
+    expect(refang('user at mail dot example dot com')).toBe('user@mail.example.com');
   });
 
   it('leaves ordinary text alone', () => {
@@ -245,6 +247,46 @@ describe('bulk extraction', () => {
   it('deduplicates repeated indicators', () => {
     const repeated = extractObservables('1.2.3.4 1.2.3.4 1[.]2[.]3[.]4');
     expect(repeated.filter((entry) => entry.type === ObservableType.IP)).toHaveLength(1);
+  });
+
+  const extracted = (text: string) =>
+    extractObservables(text).map((entry) => `${entry.type} ${entry.normalized}`);
+
+  it('leaves the punctuation around a URL out of it', () => {
+    for (const text of [
+      'They opened https://evil.com/login.',
+      'hxxps://evil[.]com/login, then a prompt',
+      'Did anyone open https://evil.com/login?',
+      '(see https://evil.com/login).',
+      '[https://evil.com/login].',
+      '“https://evil.com/login”',
+    ]) {
+      expect(extracted(text), text).toEqual(['URL https://evil.com/login']);
+    }
+    expect(extractObservables('https://evil.com/login.')[0]?.value).toBe('https://evil.com/login');
+  });
+
+  it('keeps punctuation that is part of a URL', () => {
+    for (const url of [
+      'https://evil.com/a.b,c;d/index.php?id=1&x=[2]',
+      'https://evil.com/files/',
+      'http://[2001:db8::1]/a',
+    ]) {
+      expect(extractObservables(`${url} was opened`)[0]?.value, url).toBe(url);
+    }
+  });
+
+  it('does not read the word "at" as an e-mail address', () => {
+    expect(extracted('Asked them to sign in at payroll-portal[.]example[.]net again')).toEqual([
+      'DOMAIN payroll-portal.example.net',
+    ]);
+    expect(extracted('Phishing at evil.com')).toEqual(['DOMAIN evil.com']);
+  });
+
+  it('still reads an e-mail address that was disguised', () => {
+    for (const text of ['from john[at]evil[.]com today', 'from john at evil dot com today']) {
+      expect(extracted(text), text).toEqual(['EMAIL john@evil.com']);
+    }
   });
 });
 

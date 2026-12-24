@@ -24,6 +24,7 @@ export function purgeableUsersWhere(cutoff: Date): Prisma.UserWhereInput {
     createdTasks: { none: {} },
     assignedTasks: { none: {} },
     taskLogs: { none: {} },
+    caseNotes: { none: {} },
     addedObservables: { none: {} },
     createdTemplates: { none: {} },
     apiKeys: { none: {} },

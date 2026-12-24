@@ -176,6 +176,22 @@ async function main() {
     observables: [{ type: 'IP', value: sharedIp, isIoc: true }],
   };
   const second = await ingest(secondAlert, key);
+  const waiting = await get(`/alerts/${second.body.id}`, 'analyst1');
+  check(
+    'an alert names the open case that shares its indicator',
+    waiting.body.radar.openCases[0]?.caseId === importedCase.id &&
+      waiting.body.radar.openCases[0].shared[0] === sharedIp,
+    waiting.body.radar.openCases[0]?.reference,
+  );
+  const byIndicator = await get(
+    `/alerts?status=NEW&q=${encodeURIComponent(sharedIp.replace('.', '[.]'))}`,
+    'analyst1',
+  );
+  check(
+    'the queue is searched by indicator, defanged or not',
+    byIndicator.body.items.some((item: { id: string }) => item.id === second.body.id),
+    `${byIndicator.body.total} alert(s)`,
+  );
   const merged = await post(
     `/alerts/${second.body.id}/merge`,
     { caseId: importedCase.id },
@@ -350,6 +366,27 @@ async function main() {
 
   const purgeAgain = await del(`/admin/api-keys/${created.body.id}/permanent`, 'admin');
   check('deleting the same key twice is a 404', purgeAgain.status === 404, purgeAgain.body.message);
+
+  console.log('\nTeams channel');
+  const put = (b: unknown, who: Who) => request('PUT', '/admin/settings/teams', b, who);
+  const address = 'https://prod-03.westeurope.logic.azure.com/workflows/x?sig=not-a-real-one';
+  const leadPut = await put({ enabled: false, events: [] }, 'lead');
+  check('only administrators set the channel', leadPut.status === 403, `status ${leadPut.status}`);
+  const inside = await put(
+    { enabled: false, webhookUrl: 'https://169.254.169.254/hook', events: [] },
+    'admin',
+  );
+  check('an address inside the network is refused', inside.status === 400, inside.body.message);
+  // Left off, so nothing is posted anywhere.
+  const saved = await put(
+    { enabled: false, webhookUrl: address, events: ['sla-breach'] },
+    'admin',
+  );
+  check(
+    'the address is stored and never returned',
+    saved.body.webhookConfigured === true && !JSON.stringify(saved.body).includes('sig='),
+    `events ${saved.body.events?.join(', ')}`,
+  );
 
   console.log(`\n${failures === 0 ? 'All checks passed.' : `${failures} check(s) FAILED.`}`);
   process.exitCode = failures === 0 ? 0 : 1;

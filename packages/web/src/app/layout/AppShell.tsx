@@ -18,6 +18,7 @@ import {
   IconDashboard,
   IconDatabase,
   IconDomain,
+  IconInbox,
   IconKey,
   IconMenu,
   IconObservables,
@@ -70,6 +71,14 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Observables',
     hint: 'Global IOC search',
     icon: <IconObservables className={ICON_CLASS} />,
+    permission: Permission.CASE_READ,
+    section: 'work',
+  },
+  {
+    to: '/handover',
+    label: 'Handover',
+    hint: 'Open work for the next shift',
+    icon: <IconInbox className={ICON_CLASS} />,
     permission: Permission.CASE_READ,
     section: 'work',
   },
@@ -162,6 +171,7 @@ const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: 'g then c', action: 'Go to cases' },
   { keys: 'g then a', action: 'Go to alerts' },
   { keys: 'g then o', action: 'Go to observables' },
+  { keys: 'g then h', action: 'Go to handover' },
   { keys: '[', action: 'Collapse or expand the sidebar' },
   { keys: '?', action: 'This help' },
   { keys: 'Esc', action: 'Close menus and dialogs' },
@@ -321,7 +331,13 @@ export function AppShell() {
       if (awaitingGo) {
         awaitingGo = false;
         window.clearTimeout(goTimer);
-        const destination = { d: '/', c: '/cases', a: '/alerts', o: '/observables' }[event.key];
+        const destination = {
+          d: '/',
+          c: '/cases',
+          a: '/alerts',
+          o: '/observables',
+          h: '/handover',
+        }[event.key];
         if (destination) {
           event.preventDefault();
           navigate(destination);

@@ -13,6 +13,7 @@ import { SsoSettingsPage } from '@/features/admin/SsoSettingsPage';
 import { CasesListPage } from '@/features/cases/CasesListPage';
 import { NewCasePage } from '@/features/cases/NewCasePage';
 import { CaseWorkspacePage } from '@/features/cases/CaseWorkspacePage';
+import { HandoverPage } from '@/features/handover/HandoverPage';
 import { ObservablesPage } from '@/features/observables/ObservablesPage';
 import { WhitelistPage } from '@/features/admin/WhitelistPage';
 import { LookupProvidersPage } from '@/features/admin/LookupProvidersPage';
@@ -128,6 +129,14 @@ export function App() {
           element={
             <RequireAuth permission={Permission.ALERT_READ}>
               <AlertsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/handover"
+          element={
+            <RequireAuth permission={Permission.CASE_READ}>
+              <HandoverPage />
             </RequireAuth>
           }
         />

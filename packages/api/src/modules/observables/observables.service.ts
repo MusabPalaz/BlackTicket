@@ -37,6 +37,71 @@ type CaseObservableRow = Prisma.CaseObservableGetPayload<{
   include: typeof CASE_OBSERVABLE_INCLUDE;
 }>;
 
+const RADAR_SELECT = {
+  type: true,
+  normalizedValue: true,
+  sightingCount: true,
+  isNoisy: true,
+  cases: {
+    where: { case: { deletedAt: null } },
+    orderBy: { addedAt: 'desc' },
+    take: 25,
+    select: {
+      case: {
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          status: true,
+          severity: true,
+          resolution: true,
+          summary: true,
+          closedAt: true,
+          createdAt: true,
+          assignee: { select: { fullName: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ObservableSelect;
+
+interface RadarEntry {
+  type: ObservableType;
+  normalized: string;
+}
+
+export interface RadarCase {
+  caseId: string;
+  reference: string;
+  title: string;
+  status: string;
+  severity: string;
+}
+
+export interface RadarOpenCase extends RadarCase {
+  assignee: string | null;
+  shared: string[];
+}
+
+export interface RadarResult {
+  indicators: {
+    type: ObservableType;
+    value: string;
+    sightings: number;
+    whitelisted: boolean;
+    noisy: boolean;
+    lastVerdict: {
+      caseId: string;
+      reference: string;
+      resolution: string;
+      closedAt: string;
+      summary: string | null;
+    } | null;
+    recent: RadarCase[];
+  }[];
+  openCases: RadarOpenCase[];
+}
+
 export interface AddObservablesResult {
   added: ReturnType<typeof ObservablesService.serialize>[];
   /** Already present on this case; adding again is a no-op, not an error. */
@@ -310,66 +375,52 @@ export class ObservablesService {
    * whitelist and noise rules are the ones correlation itself applies — so the
    * panel cannot promise a link that creating the case would not make.
    */
-  async radar(items: RadarItemDto[]) {
-    const rules = await this.correlation.getWhitelist();
+  async radar(items: RadarItemDto[]): Promise<RadarResult> {
+    const [result] = await this.radarForEach([items]);
+    return result!;
+  }
 
-    const wanted = new Map<string, { type: ObservableType; normalized: string }>();
-    for (const item of items) {
-      const result = normalizeObservable(item.type, item.value);
-      if (!result.ok) continue;
-      wanted.set(`${result.value.type}|${result.value.normalized}`, result.value);
+  /** The radar for several sets of indicators, such as a page of alerts, in one query. */
+  async radarForEach(sets: Pick<RadarItemDto, 'type' | 'value'>[][]): Promise<RadarResult[]> {
+    const wantedBySet = sets.map((items) => {
+      const wanted = new Map<string, RadarEntry>();
+      for (const item of items) {
+        const result = normalizeObservable(item.type, item.value);
+        if (!result.ok) continue;
+        wanted.set(`${result.value.type}|${result.value.normalized}`, result.value);
+      }
+      return wanted;
+    });
+
+    const valuesByType = new Map<ObservableType, Set<string>>();
+    for (const entry of wantedBySet.flatMap((wanted) => [...wanted.values()])) {
+      const values = valuesByType.get(entry.type) ?? new Set<string>();
+      values.add(entry.normalized);
+      valuesByType.set(entry.type, values);
     }
-    if (wanted.size === 0) return { indicators: [], openCases: [] };
+    if (valuesByType.size === 0) return sets.map(() => ({ indicators: [], openCases: [] }));
 
+    const rules = await this.correlation.getWhitelist();
     const known = await this.prisma.observable.findMany({
       where: {
-        OR: [...wanted.values()].map((entry) => ({
-          type: entry.type,
-          normalizedValue: entry.normalized,
+        OR: [...valuesByType].map(([type, values]) => ({
+          type,
+          normalizedValue: { in: [...values] },
         })),
       },
-      select: {
-        type: true,
-        normalizedValue: true,
-        sightingCount: true,
-        isNoisy: true,
-        cases: {
-          where: { case: { deletedAt: null } },
-          orderBy: { addedAt: 'desc' },
-          take: 25,
-          select: {
-            case: {
-              select: {
-                id: true,
-                number: true,
-                title: true,
-                status: true,
-                severity: true,
-                resolution: true,
-                summary: true,
-                closedAt: true,
-                createdAt: true,
-                assignee: { select: { fullName: true } },
-              },
-            },
-          },
-        },
-      },
+      select: RADAR_SELECT,
     });
     const byKey = new Map(known.map((row) => [`${row.type}|${row.normalizedValue}`, row]));
 
-    const openCases = new Map<
-      string,
-      {
-        caseId: string;
-        reference: string;
-        title: string;
-        status: string;
-        severity: string;
-        assignee: string | null;
-        shared: string[];
-      }
-    >();
+    return wantedBySet.map((wanted) => this.assess(wanted, byKey, rules));
+  }
+
+  private assess(
+    wanted: Map<string, RadarEntry>,
+    byKey: Map<string, Prisma.ObservableGetPayload<{ select: typeof RADAR_SELECT }>>,
+    rules: Awaited<ReturnType<CorrelationService['getWhitelist']>>,
+  ): RadarResult {
+    const openCases = new Map<string, RadarOpenCase>();
 
     const indicators = [...wanted.entries()].map(([key, entry]) => {
       const row = byKey.get(key);

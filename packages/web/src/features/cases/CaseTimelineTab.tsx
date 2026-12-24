@@ -23,6 +23,7 @@ const ACTION_PHRASE: Record<string, string> = {
   ALERT_IMPORTED: 'imported an alert',
   TASK_CREATED: 'added a task',
   TASK_LOG: 'answered',
+  CASE_NOTE: 'wrote a note',
 };
 
 const KIND_ACCENT: Record<TimelineEvent['kind'], string> = {

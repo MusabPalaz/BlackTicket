@@ -57,6 +57,17 @@ export default tseslint.config(
   },
 
   {
+    // Run by hand with Node, outside any package.
+    files: ['design/**/*.mjs'],
+    languageOptions: {
+      globals: { Buffer: 'readonly', URL: 'readonly', console: 'readonly' },
+    },
+    rules: {
+      'no-console': 'off',
+    },
+  },
+
+  {
     /*
      * k6 scripts run inside k6's own runtime, not Node: `__ENV`, `__VU` and
      * `__ITER` are injected by it. Declared rather than ignored, so the files

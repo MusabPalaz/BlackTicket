@@ -234,12 +234,60 @@ async function main() {
   const taskOnClosed = await post(`/cases/${caseId}/tasks`, { title: 'sneak in' }, 'analyst2');
   check('no tasks on a closed case', taskOnClosed.status === 400, taskOnClosed.body.message);
 
+  const noteOnClosed = await post(`/cases/${caseId}/notes`, { body: 'Too late' }, 'analyst2');
+  check('no notes on a closed case', noteOnClosed.status === 400, noteOnClosed.body.message);
+
   const reopened = await post(`/cases/${caseId}/reopen`, {}, 'lead');
   check(
     'lead reopens',
     reopened.status === 200,
     `${reopened.body.status}, resolution ${reopened.body.resolution}`,
   );
+
+  console.log('\nNotes, hold and handover');
+  const note = await post(
+    `/cases/${caseId}/notes`,
+    { body: 'Called the bank, waiting for a call back. @analyst1 please follow up.' },
+    'analyst2',
+  );
+  check(
+    'a note notifies the colleague it mentions',
+    note.status === 201 && note.body.mentioned.join() === 'analyst1',
+    `mentioned ${note.body.mentioned?.join(', ')}`,
+  );
+  const told = await get('/notifications?unread=true', 'analyst1');
+  check(
+    'the mention reaches them',
+    told.body.items.some(
+      (n: { type: string; link: string }) =>
+        n.type === 'CASE_MENTION' && n.link.startsWith(`/cases/${caseId}`),
+    ),
+    `${told.body.unread} unread`,
+  );
+  const answer = await post(`/cases/${caseId}/notes`, { body: 'On it.' }, 'analyst1');
+  check('a colleague who does not own the case can answer', answer.status === 201, answer.body.body);
+  const viewerNote = await post(`/cases/${caseId}/notes`, { body: 'Hello' }, 'viewer');
+  check('read-only cannot write notes', viewerNote.status === 403, `status ${viewerNote.status}`);
+
+  const noReason = await post(`/cases/${caseId}/status`, { status: 'PENDING' }, 'lead');
+  check('a hold needs a reason', noReason.status === 400, noReason.body.message);
+  const holdUntil = new Date(Date.now() + 86_400_000).toISOString();
+  const held = await post(
+    `/cases/${caseId}/status`,
+    { status: 'PENDING', holdReason: 'Bank statement', holdUntil },
+    'lead',
+  );
+  check('a case waits with a reason and a date', held.body.holdUntil === holdUntil, held.body.holdReason);
+
+  const handover = await get('/cases/handover', 'viewer');
+  const handed = handover.body.cases.find((c: { id: string }) => c.id === caseId);
+  check(
+    'handover shows the hold and the last note',
+    handed?.holdReason === 'Bank statement' && handed?.lastNote?.body === 'On it.',
+    `${handover.body.counts.open} open, ${handover.body.counts.onHold} on hold`,
+  );
+  const resumed = await post(`/cases/${caseId}/status`, { status: 'IN_PROGRESS' }, 'lead');
+  check('resuming clears the hold', resumed.body.holdReason === null, resumed.body.status);
 
   console.log('\nSearch, timeline and dashboard');
   const search = await get('/cases?q=credential&status=IN_PROGRESS&size=5', 'analyst1');

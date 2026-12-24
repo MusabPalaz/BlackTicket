@@ -43,7 +43,7 @@ The search box looks at what you type: if it looks like an indicator (IP, hash,
 domain), it takes you to IOC search; otherwise to case search.
 
 **Sidebar**, in two parts: daily work at the top (`Dashboard`, `Cases`, `Alerts`,
-`Observables`), `Administration` at the bottom. You only see the administration
+`Observables`, `Handover`), `Administration` at the bottom. You only see the administration
 section if you have the rights — if you cannot see it, that is your role, not a
 bug.
 
@@ -55,6 +55,7 @@ bug.
 | `g` then `c` | Cases |
 | `g` then `a` | Alerts |
 | `g` then `o` | Observables |
+| `g` then `h` | Handover |
 | `/` | Focus the search box |
 | `c` | Open a new case |
 | `?` | Shortcut help |
@@ -123,6 +124,27 @@ queue as `NEW`, again with an optional reason for the audit log.
 `Open case` acts immediately; `Ignore` and `Restore` ask for confirmation first.
 If an alert should be dismissed and you are an analyst, ask your SOC lead.
 
+### What is already known about an alert
+
+The queue looks up every waiting alert's indicators for you, by the same rules as
+the Case Radar (section 5):
+
+- **Seen on an open case** — an open case already has one or more of these
+  indicators. The box names the case, its assignee and what is shared.
+  `Merge into BT-…` adds the alert to that case at once; there is no undo, so open
+  the case first if you are not sure it is the same incident.
+- **Seen before · last verdict** — no open case shares an indicator, but a closed
+  one did; this is how the most recent of them ended.
+- **Nothing shown** — none of the indicators point to another case.
+
+Open the alert's details to see, beside each indicator, how many cases it is on.
+Whitelisted and noisy indicators are marked there and never point to an open case.
+
+To find alerts by indicator, type an IP address, domain, URL or hash — or part of
+one — in the queue's search box. Defanged input such as `185.220.101[.]4` works. The
+search covers the status chosen beside it; pick `All` to include alerts that were
+imported or ignored.
+
 If the same alert is sent twice, the system accepts it once (the source + source
 identifier pair is unique), so retries from an integration are safe.
 
@@ -178,7 +200,14 @@ NEW ──→ IN_PROGRESS ──→ RESOLVED ──→ CLOSED
               ↖──────────────────────────┘  (reopen)
 ```
 
-`PENDING` is for waiting on an outside reply. `RESOLVED` says the work is done,
+`PENDING` is for waiting on an outside reply. `Put on hold` asks what the case is
+waiting for and, if you like, when to be reminded. The reason shows at the top of
+the case and on the `Handover` screen. If the case is still on hold at that time, its
+assignee is notified; if nobody has it, the person who opened it and the SOC leads
+are. `Change` edits the reason or the date, and `Start work` clears both. The SLA
+clock does not stop while a case is on hold.
+
+`RESOLVED` says the work is done,
 `CLOSED` that the record is closed. A closed case can be reopened; that also goes
 to the audit log.
 
@@ -197,17 +226,38 @@ When a case is assigned to you, you get a notification (and an e-mail too, if yo
 organisation has enabled outbound mail). You are not notified about a case you took
 yourself — you already know.
 
+### Shift handover
+
+The `Handover` screen lists every open case for the next shift, the soonest SLA
+deadline first: who has it, what it is waiting for if it is on hold, and the last
+note written on it. The boxes at the top count open and unassigned cases, those past
+their SLA and the alerts still waiting. `Mine`, `Unassigned` and `On hold` narrow the
+list.
+
+It is only as good as the notes. Before you leave, write one on each case you worked:
+what you did, and what the next person should do.
+
 ---
 
 ## 6. The case screen
 
-Five tabs. The counts in brackets on the tab headings show what is inside, so you
+Seven tabs. The counts in brackets on the tab headings show what is inside, so you
 know without looking.
 
 ### `Overview`
 The case record: status, severity, TLP/PAP, assignee, SLA times, MITRE ATT&CK
 techniques, summary. When closing, you are asked to choose a `Resolution` and write
 a summary.
+
+### `Notes`
+For everything that is not the answer to a task: what you tried, who you called, what
+you are waiting for.
+
+- Type `@` and pick a colleague to mention them; they get a notification that opens
+  the note.
+- Anyone who works cases can write a note, on somebody else's case too. That is how
+  you answer when you are mentioned.
+- Notes cannot be edited or removed, and a closed case takes no new ones.
 
 ### `Tasks`
 The to-do list. Every task carries a **question** — that is the difference between a
@@ -269,7 +319,7 @@ These are patterns, not certainties. They get better as more cases are tagged wi
 techniques and linked by their indicators.
 
 ### `Timeline`
-Who did what, and when. Activity only; answer texts stay on their task. Grouped by
+Who did what, and when. Activity only; answers stay on their task, notes on `Notes`. Grouped by
 day, with things that happened at the same moment collected on one line ("added 13
 tasks").
 
@@ -279,7 +329,8 @@ tasks").
 
 The `Observables` screen searches **across all cases**. Type an IP; you get, on one
 screen, which cases that indicator appeared on, when, and how many times. It is the
-fastest way to ask whether an incident has happened to you before.
+fastest way to ask whether an incident has happened to you before. It covers cases
+only; to find alerts that carry an indicator, search the alert queue (section 4).
 
 The `sightings` view gives an indicator's history: first seen, last seen, number of
 cases.
@@ -310,7 +361,7 @@ Two separate clocks run:
 
 | Clock | Stops when |
 |---|---|
-| **First response** | Someone takes the case |
+| **First response** | Someone takes the case, starts work on it, or writes a note or an answer |
 | **Resolution** | The case is resolved |
 
 Both start from the **incident time**, not from when the case was opened. The
@@ -326,12 +377,16 @@ the day.
 ## 9. Notifications
 
 The bell at the top right carries the unread count. Events that raise a
-notification: a case being assigned to you, a case you own breaching its SLA, a
-case nobody has taken yet, and the alert queue passing its threshold.
+notification: a case being assigned to you, a colleague mentioning you in a note, the
+reminder on a case you put on hold, and a case you own or opened missing its first
+response or its SLA. SOC leads and administrators are also told about late cases that
+nobody has taken, and when the alert queue grows too long.
 
-If your organisation has configured outbound mail, the same events arrive as
-e-mail too, so you hear about them when you are away from the screen. Nothing about
-passwords or two-factor authentication is ever sent by e-mail.
+If your organisation has configured outbound mail, assignments, mentions, reminders
+and missed resolution targets arrive as e-mail too, so you hear about them when you
+are away from the screen. For a **TLP:RED** case the e-mail gives only the case
+number; its title and severity stay in the application. Nothing about passwords or
+two-factor authentication is ever sent by e-mail.
 
 ---
 
@@ -344,7 +399,7 @@ passwords or two-factor authentication is ever sent by e-mail.
 | I have no `Ignore` button | Dismissing alerts is for SOC leads and administrators |
 | I cannot ignore an imported alert | The alert has already become a case |
 | I cannot edit a closed case | Reopen it first; that is recorded too |
-| I cannot edit my task answer | Answers are the record; add a correcting answer beneath it |
+| I cannot edit my note or task answer | They are the record; add a correcting one |
 | The same alert does not appear twice | The source + identifier pair is unique; resending is safe |
 | The password field on the sign-in screen does not work | Your organisation has moved to SSO; sign in with your organisation account |
 

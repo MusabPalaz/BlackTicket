@@ -76,6 +76,7 @@ function harness(row: Row | null) {
     cases as never,
     observables as never,
     {} as never,
+    {} as never,
   );
   return { service, table, cases, observables };
 }
