@@ -58,17 +58,10 @@
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-hover: 150ms;
   --duration-enter: 180ms;
-  /* Only the brand animation is allowed to take this long. */
-  --duration-brand: 700ms;
 
   /* How far the signed-in backdrop's watermark recedes: the share of the veil
      that is plain surface colour. Higher means a fainter logo. */
   --watermark-veil: 55%;
-
-  /* Chrome on the sign-in backdrop. Near-white, well under full strength — it
-     frames the mark, it does not compete with it. */
-  --color-brand-rule: oklch(0.94 0.008 265 / 0.45);
-  --color-brand-star: oklch(0.94 0.008 265 / 0.72);
 }
 
 /*
@@ -98,9 +91,6 @@
   --color-accent: oklch(0.8 0.07 95);
   --color-accent-strong: oklch(0.86 0.075 95);
   --color-accent-soft: oklch(0.8 0.07 95 / 0.14);
-
-  --color-brand-rule: oklch(0.93 0.01 110 / 0.45);
-  --color-brand-star: oklch(0.93 0.01 110 / 0.72);
 
   /* On olive the default chip greys sank into the background; a light stone
      reads clearly without borrowing the khaki accent. */
@@ -132,9 +122,6 @@
   --color-accent: oklch(0.9 0.055 235);
   --color-accent-strong: oklch(0.95 0.04 235);
   --color-accent-soft: oklch(0.9 0.055 235 / 0.16);
-
-  --color-brand-rule: oklch(0.97 0.008 250 / 0.45);
-  --color-brand-star: oklch(0.97 0.008 250 / 0.72);
 
   --color-chip-border: oklch(0.6 0.04 250);
   --color-chip-text: oklch(0.9 0.02 245);
@@ -314,27 +301,19 @@
     opacity: 0.6;
   }
 
-  /* The caret the sign-in wordmark types under. */
-  .brand-caret {
-    display: inline-block;
-    width: 0.5em;
-    height: 1em;
-    background: currentColor;
-    vertical-align: -0.14em;
-  }
-
-  .brand-caret-blink {
-    animation: brand-blink 1.05s steps(1, end) infinite;
-  }
-
-  .brand-scrim {
-    background:
-      radial-gradient(
-        115% 80% at 50% 48%,
-        transparent 20%,
-        color-mix(in oklab, var(--color-surface) 88%, transparent) 100%
-      ),
-      color-mix(in oklab, var(--color-surface) 45%, transparent);
+  /*
+   * Where the sign-in emblem goes beside the form. It starts clear of the
+   * fields and its star stays three quarters of the way across, so the wider
+   * the screen, the further the right wing runs off it.
+   */
+  @media (min-width: 64rem) {
+    .auth-emblem {
+      --auth-emblem-left: max(34vw, 33rem);
+      left: var(--auth-emblem-left);
+      width: calc(2 * (76vw - var(--auth-emblem-left)));
+      top: 8%;
+      height: 84%;
+    }
   }
 }
 
@@ -377,17 +356,6 @@
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes brand-blink {
-  0%,
-  50% {
-    opacity: 1;
-  }
-  50.01%,
-  100% {
-    opacity: 0;
   }
 }
 

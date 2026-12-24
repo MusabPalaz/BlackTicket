@@ -18,7 +18,7 @@ repeating the same decision in dozens of files.
 |---|---|---|
 | Design tokens | `src/styles/index.css` → `@theme` | Colour, shadow, radius, duration. No raw `#hex` or `px` shadows. |
 | Primitive components | `src/components/ui.tsx` | `Button`, `Input`, `Field`, `Card`, `Alert`, `Badge`, `EmptyState`, `Skeleton`… |
-| Brand | `src/components/brand/` | `BrandMark` (lock-up), `LogoAnimation` (animation), `assets.ts` (file paths). |
+| Brand | `src/components/brand/` | `BrandMark` (lock-up), `SignInBackdrop` (the emblem before sign-in), `assets.ts` (file paths). |
 | Layout | `src/app/layout/` | `AppShell` (the signed-in application), `AuthLayout` (screens before sign-in). |
 
 Screens live under `src/features/<area>/` and only combine these four.
@@ -54,8 +54,7 @@ More would mean nothing looks raised.
 **Radius**: two steps — `--radius-control` (buttons, fields), `--radius-panel`
 (cards, dialogs).
 
-**Duration**: `--duration-hover` (150ms), `--duration-enter` (180ms), and
-`--duration-brand` (700ms), reserved for the brand animation. One easing:
+**Duration**: `--duration-hover` (150ms) and `--duration-enter` (180ms). One easing:
 `--ease-out-soft`.
 
 ## 3. Accessibility and motion
@@ -65,100 +64,51 @@ More would mean nothing looks raised.
 - The whole product can be used from the keyboard. Shortcuts are gathered in one
   place in `AppShell` and do not fire while a field has focus.
 - `prefers-reduced-motion` is honoured in two places: the stylesheet neutralises
-  CSS animations, and `useReducedMotion` drops the video to a still frame without
-  requesting it at all — `display: none` does not stop a video from downloading.
+  CSS animations, and `useReducedMotion` has the sign-in backdrop draw its
+  finished picture once and start no clock — a canvas is not a CSS animation.
 
 ## 4. Screens before sign-in
 
-`AuthLayout` carries sign-in (`LoginPage`) and the mandatory password change
-(`ChangePasswordPage`). On a wide screen the form is a full-height rail on the
-right, and the animation is everything to its left:
+`AuthLayout` carries sign-in (`LoginPage`), the landing after single sign-on
+(`SsoCallbackPage`) and the mandatory password change (`ChangePasswordPage`):
 
 ```
-┌────────────────────────────────┬─────────┐
-│  fixed layer: animation+scrim  │ BLACK…  │
-│                                │ Sign in │
-│         ╱───★───╲              │ [form]  │
-│                                │         │
-│                                │ Auth…   │
-└────────────────────────────────┴─────────┘
-   ← the backdrop ends here          28rem
+┌──────────────────────────────────────────┐
+│  · domain        · URL          · host   │
+│  Black Ticket   ╲╲___                 ___│
+│  Sign In          ╲╲╲___     ★     ___╱╱╱│
+│  [form]              ╲╲___╱─────╲___╱╱   │
+│  Authorised…             ╱  ╱ ╲  ╲       │
+│        · e-mail ─── one case ─── · host  │
+└──────────────────────────────────────────┘
 ```
 
-The rail is opaque, and the backdrop stops where the rail begins
-(`lg:right-[28rem]`) instead of running underneath it. The mark therefore sits in
-the middle of the space it actually owns, not off-centre behind a panel.
+There is no panel: the form stands directly on the surface, and the emblem is large
+enough to run off the right edge. Below `lg` it moves above the form, whole.
 
-Below `lg` there is no room for the rail: the animation goes full screen and the
-same content becomes a floating card. The rail's shell — border, background,
-shadow — moves from the inner panel to the column and back.
+`AuthLayout` decides in CSS where both go. `SignInBackdrop` measures them and draws
+around them — nothing that moves is ever behind a field.
 
-The rail width is written in two separate places. Tailwind scans source text, so a
-shared constant would never reach the stylesheet.
+- **The emblem is put together from its own digits.** They drift in from all over the
+  screen in 2.4 seconds and settle at about a third of full strength. Every ten
+  seconds light passes over it, and the digits it passes flip.
+- **The indicators behind it are kinds, not values** — `domain`, `file hash` — so
+  nobody reads a real or invented address before signing in. Every few seconds some
+  of them are linked into one case, which is what the product does. They are drawn in
+  the text colour: the accent means "clickable" and is not used here.
+- **It ignores the pointer.** Nothing on this screen reacts to anything but the form.
+- **On signing in** the digits stream towards the form and the form fades, for
+  `LEAVE_SECONDS` (0.55). That is the only time anyone waits for it: the fields can be
+  used from the first frame.
+- **`settled`** starts from the finished emblem. The password change and the single
+  sign-on landing use it, so the introduction is seen once and not on every step.
 
-Two invariants hold the rest together:
+The two layers are separate canvases because they cost different amounts. The
+indicators redraw 24 times a second; the emblem, some 2,700 digits, only while it
+moves. Positions are functions of the clock (`sign-in-scene.ts`), so a slow remote
+desktop drops frames but shows the same picture at the same time.
 
-- The backdrop is `fixed`, with its own opaque background and its own stacking
-  context (`isolation: isolate`). `mix-blend-mode: screen` needs a defined
-  background to blend with.
-- Whatever carries the form is opaque. A semi-transparent panel over a moving
-  image is where sign-in forms become unreadable.
-
-The mark is scaled down inside the render: at full scale it looked pressed against
-the glass; like this it reads as a background. `object-cover` crops the top and
-bottom of the square render; the band in the middle of the composition survives
-at any ratio, and the cropped rows are pure black anyway.
-
-### The frame
-
-`BrandFrame` draws a 2px frame near the corners of the backdrop and sits **above**
-the scrim — the frame is the shell, and it is not veiled along with the animation.
-
-- No line touches another: each stops 40px short of the corner. The bottom pair
-  sits exactly on the frame's bottom edge (`translate-y-1/2`), and the verticals
-  stop 40px above it — the bottom line used to sit 18px above the edge, with the
-  verticals hanging below it.
-- The bottom edge is broken in the middle; in the gap the `BLACK TICKET` wordmark
-  types itself in the terminal font, bold, under a block cursor. When typing
-  finishes it waits 5 seconds, then types again. Its width is reserved in advance
-  with an invisible copy of the text — otherwise the lines on either side would
-  shift with every keystroke.
-- The cursor only blinks once typing has finished; while typing it stays solid.
-- On the **inner** face of the vertical lines — the side facing the mark — sit
-  four bold `*` each. They do not drift: like a loading indicator they light up
-  one by one, 1.7 seconds apart, stay lit together for 1.2 seconds, then go out at
-  once and the count starts again.
-- Each column keeps its own clock. The right one starts 3.2 seconds late; since
-  both cycles are the same length, this one-off offset is permanent and the
-  columns never count together. The right one also sits near the start of its
-  vertical line, the left one in the middle.
-- The timing lives in the component rather than in CSS: all four going out *at the
-  same time* cannot be expressed as a shared keyframe timeline with a separate
-  delay on each.
-- It stays out of the accessibility tree (`aria-hidden`): the rail already states
-  the product name. Below `lg` it is not drawn at all; the card takes its place.
-
-Inside `LogoAnimation` the animation behaves like this:
-
-1. The poster frame is underneath and paints immediately.
-2. When the video is ready it appears on top, and the poster fades out at the
-   same time. Because the crossfade is a real layer rather than the `poster`
-   attribute, the screen stays filled even if the video stalls or the codec is
-   refused.
-3. `mix-blend-mode: screen` — the render has no alpha and a black background;
-   screen treats black as "nothing", so the mark sits directly on the surface.
-4. The video covers the panel **edge to edge**; the shrinking is done inside the
-   render, not with a CSS `transform`. A transform leaves a small video box inside
-   the large panel, and that box has an edge. In the file the mark is fitted into
-   75% of the frame and the edge fade is baked into the pixels — details in
-   [`design/brand/README.md`](../../design/brand/README.md).
-
-The video downloads at every width: it is the design of the page, so dropping it
-on narrow screens would leave an empty screen. It costs ~240 KB, less than the JS
-bundle. The one exception is `prefers-reduced-motion`: there the video is never
-requested, and the 28 KB still frame remains.
-
-Producing the assets: [`design/brand/README.md`](../../design/brand/README.md).
+Regenerating the digits: [`design/brand/README.md`](../../design/brand/README.md).
 
 ## 5. The background after sign-in
 
@@ -168,8 +118,7 @@ content column as a watermark.
 
 - The watermark belongs to the column, not the whole shell — so it is centred in
   the area the reader looks at, and the sidebar does not push it off axis.
-- The image has a black background and no alpha. For the same reason as the
-  video, it is drawn with `background-blend-mode: screen`: black corresponds to
+- The image has a black background and no alpha. It is drawn with `background-blend-mode: screen`: black corresponds to
   "nothing", and the mark sits directly on the surface.
 - Everything above it is opaque — the top bar, every card. The watermark only
   shows in the gaps.

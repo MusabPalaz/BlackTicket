@@ -29,8 +29,7 @@ export function useMediaQuery(query: string): boolean {
  * The system's reduced-motion preference.
  *
  * The stylesheet already neutralises CSS animations for these users, but a
- * looping <video> is not a CSS animation and `display: none` does not stop one
- * from downloading and decoding. It has to be left out of the tree in React.
+ * canvas drawn from a clock is not a CSS animation. It has to be told.
  */
 export function useReducedMotion(): boolean {
   return useMediaQuery('(prefers-reduced-motion: reduce)');

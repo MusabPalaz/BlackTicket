@@ -3,7 +3,9 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError, BASE_URL } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
+import { useReducedMotion } from '@/lib/use-media-query';
 import { AuthLayout } from '@/app/layout/AuthLayout';
+import { LEAVE_SECONDS } from '@/components/brand/sign-in-scene';
 import { Alert, Button, Field, Input } from '@/components/ui';
 
 interface SsoStatus {
@@ -40,6 +42,9 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [params] = useSearchParams();
   const [showLocal, setShowLocal] = useState(false);
+  /** Signed in, with the backdrop still clearing. */
+  const [leaving, setLeaving] = useState(false);
+  const reducedMotion = useReducedMotion();
 
   /*
    * Unauthenticated on purpose: the screen has to render before anyone has a
@@ -58,11 +63,11 @@ export function LoginPage() {
   const localCollapsed = ssoEnabled && !localAllowed && !showLocal;
   const ssoError = params.get('ssoError');
 
-  if (user) {
-    return (
-      <Navigate to={user.mustChangePassword ? '/change-password' : (state.from ?? '/')} replace />
-    );
-  }
+  const destination = (account: { mustChangePassword: boolean }) =>
+    account.mustChangePassword ? '/change-password' : (state.from ?? '/');
+
+  // While this page is signing in it leaves by itself, once the screen is clear.
+  if (user && !busy) return <Navigate to={destination(user)} replace />;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -71,7 +76,12 @@ export function LoginPage() {
 
     try {
       const account = await login(username, password, needsTotp ? totpCode : undefined);
-      navigate(account.mustChangePassword ? '/change-password' : '/', { replace: true });
+      // The next screen has the same backdrop, so only the app is worth an exit.
+      if (!account.mustChangePassword && !reducedMotion) {
+        setLeaving(true);
+        await new Promise((resolve) => window.setTimeout(resolve, LEAVE_SECONDS * 1_000));
+      }
+      navigate(destination(account), { replace: true });
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'TOTP_REQUIRED') {
         setNeedsTotp(true);
@@ -94,7 +104,9 @@ export function LoginPage() {
           ? 'Your password was accepted. One more step.'
           : 'Use your organisation account to continue.'
       }
-      footer="Sessions expire after inactivity and every sign-in is written to the audit trail."
+      settled={state.passwordChanged}
+      leaving={leaving}
+      footer="Sessions expire after inactivity."
     >
       <form onSubmit={onSubmit} className="space-y-5">
         {state.passwordChanged && !needsTotp && (
