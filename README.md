@@ -125,6 +125,7 @@ Installing on a server, updating and backups: **[docker/README.md](docker/README
 | First-line (L1) analysts, step by step with screenshots | [L1 Analyst Runbook (PDF)](docs/L1-Analyst-Runbook.pdf) |
 | Users of the `Administration` section | [Administrator guide](docs/admin-guide.md) |
 | Security review | [ASVS L2 assessment](docs/security-assessment.md) |
+| Data protection | [Privacy](PRIVACY.md), and a sample notice for the people who use your installation: [GDPR](docs/privacy-notice-template.md), [KVKK (Turkish)](docs/privacy-notice-template.tr.md) |
 
 ## Backup and restore
 

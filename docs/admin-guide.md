@@ -407,6 +407,11 @@ With the `-Database` parameter you can target a restored copy and rehearse. Do.
 whatever GDPR, KVKK, ISO 27001 or your sector's regulation says. The product does not
 guess that number on your behalf.
 
+What personal data the application holds, and what of it leaves the server, is listed in
+[PRIVACY.md](../PRIVACY.md). Your users have to be told as well: there is a sample text
+for the [GDPR](privacy-notice-template.md) and, in Turkish, for the
+[KVKK](privacy-notice-template.tr.md).
+
 ---
 
 ## 14. Backup and restore

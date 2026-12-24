@@ -59,6 +59,10 @@ RUN npm prune --omit=dev
 # ------------------------------------------------------------------- runtime
 FROM base AS runtime
 ENV NODE_ENV=production
+# On every migration Prisma's CLI reports its version, the platform and an id of
+# the installation to its maker, and npx asks the npm registry for a newer npm.
+# An installation contacts nobody its administrator did not choose: PRIVACY.md.
+ENV CHECKPOINT_DISABLE=1 NPM_CONFIG_UPDATE_NOTIFIER=false
 WORKDIR /app
 
 # Never as root. The image writes nothing outside /tmp; the database holds state.

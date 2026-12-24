@@ -171,6 +171,13 @@ You can now sign in at `https://PUBLIC_HOST`.
 In the interface, open **Organisation Domain**, enter your organisation's e-mail
 domain and lock it. Every account created after the lock must be in that domain.
 
+### 7. Tell your users
+
+The application records who did what, when and from which address, and your
+organisation is responsible for that data. What is stored, and a sample notice
+to start yours from:
+<https://github.com/MusabPalaz/BlackTicket/blob/main/PRIVACY.md>
+
 ---
 
 ## Updating

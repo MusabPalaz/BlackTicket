@@ -50,6 +50,7 @@ steps are in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ## Conventions
 
-- **Everything is in English:** interface text, code comments and documentation.
+- **Everything is in English:** interface text, code comments and documentation. The one
+  exception is the sample privacy notice for Türkiye's KVKK.
 - Permissions are enforced on the server. The web app hides what a role cannot
   do, but the API is the authority and re-checks every request.

@@ -116,6 +116,10 @@ tests, but no separate review has looked at them. What matters for security:
 - **The workflow address works like a password.** It is stored encrypted, never sent
   back to the screen, and kept out of the audit trail and error messages.
 - **Case notes** can be added but not changed or deleted.
+- **Updates no longer contact anyone.** The migration step reported the version, the
+  platform and an id of the installation to Prisma, and `npx` asked the npm registry for
+  a newer npm. The image switches both off; [PRIVACY.md](../PRIVACY.md) lists what
+  still leaves the server, and when.
 
 ---
 
