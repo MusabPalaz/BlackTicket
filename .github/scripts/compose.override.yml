@@ -1,0 +1,7 @@
+# Laid over docker/compose.yml in CI, where the runner itself may be using port
+# 443. Only the port on the host differs from a real installation.
+services:
+  proxy:
+    ports: !override
+      - '18080:80'
+      - '18443:443'
