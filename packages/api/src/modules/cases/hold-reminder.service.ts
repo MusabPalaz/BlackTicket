@@ -1,8 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { CaseStatus, MailTemplate, type Tlp, formatCaseNumber } from '@black-ticket/shared';
+import {
+  CaseStatus,
+  MailTemplate,
+  TeamsEvent,
+  type Tlp,
+  formatCaseNumber,
+} from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 
 /**
  * Brings a case on hold back to somebody's attention on the date they chose.
@@ -17,6 +24,7 @@ export class HoldReminderService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly teams: TeamsService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE, { name: 'hold-reminders' })
@@ -67,14 +75,18 @@ export class HoldReminderService {
       });
       if (claimed.count === 0) continue;
 
-      await this.notifications.createMany(await this.recipientsFor(row), {
-        type: 'CASE_HOLD_DUE',
+      const message = {
         title: `${formatCaseNumber(row.number, row.createdAt)} is still on hold`,
         body: `${row.severity} · ${row.title}`,
         link: `/cases/${row.id}`,
-        email: MailTemplate.CASE_HOLD_DUE,
         tlp: row.tlp as Tlp,
+      };
+      await this.notifications.createMany(await this.recipientsFor(row), {
+        ...message,
+        type: 'CASE_HOLD_DUE',
+        email: MailTemplate.CASE_HOLD_DUE,
       });
+      await this.teams.post(TeamsEvent.HOLD_DUE, message);
       sent += 1;
     }
     return sent;

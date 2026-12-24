@@ -20,6 +20,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { ScimModule } from './modules/scim/scim.module';
 import { MailModule } from './modules/mail/mail.module';
+import { TeamsModule } from './modules/teams/teams.module';
 import { CasesModule } from './modules/cases/cases.module';
 import { ObservablesModule } from './modules/observables/observables.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
@@ -93,6 +94,7 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
     AdminModule,
     ScimModule,
     MailModule,
+    TeamsModule,
     CasesModule,
     ObservablesModule,
     NotificationsModule,

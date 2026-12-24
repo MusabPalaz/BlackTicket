@@ -5,6 +5,7 @@ import {
   AuditAction,
   CaseStatus,
   Severity,
+  TeamsEvent,
   formatCaseNumber,
 } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -12,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { CasesService, type ActorContext } from '../cases/cases.service';
 import { ObservablesService } from '../observables/observables.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import type {
   IgnoreAlertDto,
   ImportAlertDto,
@@ -32,6 +34,7 @@ export class AlertsService {
     private readonly cases: CasesService,
     private readonly observables: ObservablesService,
     private readonly notifications: NotificationsService,
+    private readonly teams: TeamsService,
   ) {}
 
   private static serialize(row: Prisma.AlertGetPayload<{ include: { category: true; case: { select: { id: true; number: true; title: true; createdAt: true } } } }>) {
@@ -446,15 +449,16 @@ export class AlertsService {
       select: { id: true },
     });
 
-    await this.notifications.createMany(
+    const message = {
+      title: `${pending} alerts waiting in the queue`,
+      body: 'The alert queue has grown past the review threshold.',
+      link: '/alerts',
+    };
+    const told = await this.notifications.createMany(
       recipients.map((recipient) => recipient.id),
-      {
-        type: 'ALERT_BACKLOG',
-        title: `${pending} alerts waiting in the queue`,
-        body: 'The alert queue has grown past the review threshold.',
-        link: '/alerts',
-        dedupeWindowMinutes: 60,
-      },
+      { ...message, type: 'ALERT_BACKLOG', dedupeWindowMinutes: 60 },
     );
+    // The sweep asks every minute; the channel hears it as often as the leads do.
+    if (told > 0) await this.teams.post(TeamsEvent.ALERT_BACKLOG, message);
   }
 }

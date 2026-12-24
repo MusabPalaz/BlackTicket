@@ -24,6 +24,7 @@ function harness(assigneeId: string | null, claimable = true) {
       user: { findMany: async () => [{ id: 'lead' }] },
     } as never,
     { createMany } as never,
+    { post: async () => undefined } as never,
   );
   return { service, createMany };
 }

@@ -19,11 +19,13 @@ import {
   formatCaseNumber,
   MailTemplate,
   type Role,
+  TeamsEvent,
 } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TagsService } from './tags.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import { PlaybooksService } from './playbooks.service';
 import { ObservablesService } from '../observables/observables.service';
 import { assertAssignable } from './assignable';
@@ -65,6 +67,7 @@ export class CasesService {
     private readonly playbooks: PlaybooksService,
     private readonly notifications: NotificationsService,
     private readonly observables: ObservablesService,
+    private readonly teams: TeamsService,
   ) {}
 
   // ---------------------------------------------------------------- helpers
@@ -359,6 +362,15 @@ export class CasesService {
       after: { title: created.title, severity: created.severity, status: created.status },
       metadata: { reference: formatCaseNumber(created.number, created.createdAt) },
     });
+
+    if (created.severity === Severity.HIGH || created.severity === Severity.CRITICAL) {
+      await this.teams.post(TeamsEvent.CASE_OPENED, {
+        title: `${formatCaseNumber(created.number, created.createdAt)} was opened`,
+        body: `${created.severity} · ${created.title}`,
+        link: `/cases/${created.id}`,
+        tlp: created.tlp as Tlp,
+      });
+    }
 
     await this.tags.register(created.tags);
 

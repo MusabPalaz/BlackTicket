@@ -1,9 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { AuditAction, CaseStatus, MailTemplate, type Tlp, formatCaseNumber } from '@black-ticket/shared';
+import {
+  AuditAction,
+  CaseStatus,
+  MailTemplate,
+  TeamsEvent,
+  type Tlp,
+  formatCaseNumber,
+} from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { SettingsService } from '../settings/settings.service';
 import { slaBreachedWhere } from '../cases/sla-breach';
@@ -30,6 +38,7 @@ export class SlaService {
     private readonly notifications: NotificationsService,
     private readonly alerts: AlertsService,
     private readonly settings: SettingsService,
+    private readonly teams: TeamsService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE, { name: 'sla-sweep' })
@@ -102,17 +111,21 @@ export class SlaService {
 
       const reference = formatCaseNumber(row.number, row.createdAt);
       if (notify) {
-        await this.notifications.createMany(await this.recipientsFor(row), {
-          type: 'SLA_BREACH',
+        const message = {
           title: `${reference} missed its resolution target`,
           body: `${row.severity} · ${row.title}`,
           link: `/cases/${row.id}`,
+          tlp: row.tlp as Tlp,
+        };
+        await this.notifications.createMany(await this.recipientsFor(row), {
+          ...message,
+          type: 'SLA_BREACH',
           dedupeWindowMinutes: 24 * 60,
           // The case someone owns has blown its target; that is precisely the
           // thing they need to hear about without being at the screen.
           email: MailTemplate.SLA_BREACH,
-          tlp: row.tlp as Tlp,
         });
+        await this.teams.post(TeamsEvent.SLA_BREACH, message);
       }
 
       await this.audit.record({

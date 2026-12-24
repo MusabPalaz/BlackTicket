@@ -209,6 +209,34 @@ what was sent and what happened to it, for 90 days.
 > That is why the sender address is fixed in the configuration. We recommend
 > narrowing it to a single mailbox in Exchange with `ApplicationAccessPolicy`.
 
+### Microsoft Teams channel
+
+E-mail reaches a person; a Teams channel reaches the whole shift. The
+**`Microsoft Teams Channel`** card is on the same screen, below the mail settings.
+
+1. In Teams, open the menu of the channel, choose **Workflows** and add one that posts
+   to the channel when a webhook request is received. Teams gives you an address.
+2. Paste it into `Workflow address`, tick what should be posted and press
+   **`Save and turn on`**.
+3. Press **`Send test message`** and check that it appears in the channel.
+
+The channel can be told when a high or critical case is opened, a case misses its SLA
+target, the alert queue is backing up, or the reminder on a case on hold is due. For a
+**TLP:RED** case only the case number is posted. SLA and queue messages follow the
+notification switch under `SLA Monitoring`.
+
+- No app registration or tenant-wide permission is needed; the address can only post
+  to that one channel. Anyone who has it can do the same, so it is stored encrypted,
+  never shown again and left out of the audit log. If it leaks, delete the workflow in
+  Teams and paste the address of a new one.
+- Only addresses served by Microsoft are accepted (`*.api.powerplatform.com`,
+  `*.logic.azure.com`, `*.webhook.office.com`). If the server's outgoing traffic is
+  filtered, allow the host in your address on port 443.
+- Teams workflows belong to the person who made them and stop when that account is
+  closed. Add a second owner to the workflow.
+- Messages are queued and retried up to five times. Waiting and failed messages, and
+  the last error, show on the card.
+
 ---
 
 ## 7. System settings (`System Settings`)
@@ -388,10 +416,10 @@ The procedure and scripts are in the [README](../README.md#backup-and-restore).
 The one thing worth repeating here:
 
 > **A database dump on its own is not a restorable backup.** TOTP seeds, the OIDC
-> client secret and the mail password are stored encrypted in the database; the key
-> is `TOTP_ENCRYPTION_KEY` in `.env`, and it is not in the dump. A restore without
-> the key gives a system where everyone's 2FA is broken, SSO cannot authenticate and
-> mail cannot send. Keep the key **separate** from the dumps.
+> client secret, the mail password and the Teams workflow address are stored encrypted
+> in the database; the key is `TOTP_ENCRYPTION_KEY` in `.env`, and it is not in the
+> dump. A restore without the key gives a system where everyone's 2FA is broken, SSO
+> cannot authenticate and neither mail nor Teams messages can be sent. Keep the key **separate** from the dumps.
 
 **Test** a restore from time to time. An untested backup is not a backup.
 
@@ -416,3 +444,4 @@ The one thing worth repeating here:
   in a private window. After changing SSO settings, do not close the tab you have
   open; it is the easiest way to undo a wrong setting.
 - If the mail settings changed: `Send test to me`.
+- If the Teams workflow changed: `Send test message`.
