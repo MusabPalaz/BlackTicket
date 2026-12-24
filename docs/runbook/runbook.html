@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Black Ticket · L1 Analyst Runbook</title>
+<link rel="stylesheet" href="runbook.css">
+<script src="marks.js" defer></script>
+<script src="runbook.js" defer></script>
+</head>
+<body data-footer="Black Ticket · L1 Analyst Runbook · v2.0">
+
+<section class="cover">
+  <img src="../../packages/web/public/brand/logo-mark.png" alt="">
+  <p class="kicker">Black Ticket · SOC</p>
+  <h1>L1 Analyst<br>Runbook</h1>
+  <p class="lead">The path a first-line analyst takes, from the alert queue to a closed case. Step by step, with screenshots.</p>
+  <dl>
+    <dt>Audience</dt><dd>Level 1 (L1) SOC analysts: the <samp>ANALYST</samp> role</dd>
+    <dt>Scope</dt><dd>Sign-in, shift handover, alert triage, opening and taking a case, notes, tasks, indicators, correlation, closing</dd>
+    <dt>Out of scope</dt><dd>Administration screens (see the administrator guide), SOC lead operations</dd>
+    <dt>Product version</dt><dd>Black Ticket v1.2</dd>
+    <dt>Document</dt><dd>Version 2.0 · 24 December 2026</dd>
+  </dl>
+</section>
+
+<main id="source">
+
+<h2 id="use" data-number="0">How to use this runbook</h2>
+<p>This is not a reference manual; it is a <b>route map</b>. It shows the order in which to handle an alert that arrives during your shift, from first look to closing summary, and which button to press at each step. Boxes mark what to watch out for.</p>
+<p>Screen labels are written <samp>like this</samp>, exactly as they appear in the interface. The orange numbers on the screenshots (<i class="n">1</i>) are explained in the list beneath each one.</p>
+<h3>One worked example, end to end</h3>
+<p>The screenshots follow one walkthrough. Maya Reed, an L1 analyst, turns the Elastic SIEM alert <b>“Password spraying against multiple accounts”</b> into a case (<b>BT-2026-000205</b>), investigates it, adds its indicators, sees it linked to two older cases and closes it. People, companies, accounts and events in the pictures are invented; case numbers and counts will differ in yours.</p>
+<ol class="flow">
+  <li><b>1 · Sign in</b>Read the handover</li>
+  <li><b>2 · Triage</b>Read the alert, decide</li>
+  <li><b>3 · Case</b>Open it, take it</li>
+  <li><b>4 · Investigate</b>Notes, tasks, indicators, correlation</li>
+  <li><b>5 · Close</b>Verdict and summary</li>
+</ol>
+<h3>What you can do as L1</h3>
+<table>
+  <thead><tr><th>You can</th><th>You cannot: ask a SOC lead</th></tr></thead>
+  <tbody><tr>
+    <td><ul>
+      <li>Turn an alert into a case, or merge it into an open one</li>
+      <li>Take an unassigned case yourself, and release your own</li>
+      <li>Edit, put on hold, close and reopen a case that is assigned to you or that you opened</li>
+      <li>Write notes, answer tasks, add indicators and link cases on <b>any</b> open case</li>
+    </ul></td>
+    <td><ul>
+      <li>Ignore an alert, or bring an ignored one back</li>
+      <li>Assign a case to <b>someone else</b>, or take one that is assigned to someone else</li>
+      <li>Edit or close a case you neither own nor opened</li>
+      <li>Change the correlation whitelist</li>
+      <li>View the audit log or open the administration screens</li>
+    </ul></td>
+  </tr></tbody>
+</table>
+<p class="small">If you cannot see a button, it is usually because of your role (<a href="#why"></a>).</p>
+<h3>Contents</h3>
+<nav id="toc"></nav>
+
+<h2 id="shift" class="break">Start and end of shift</h2>
+<p>The first ten minutes of every shift. The order matters: <b>your own work that is running out of time</b> first, then the queue.</p>
+<ul class="check">
+  <li>Sign in; check the marker on your profile icon (if two-factor authentication is off, turn it on).</li>
+  <li>Open <samp>Handover</samp> and read the last note on every open case (<a href="#handover"></a>).</li>
+  <li>Open your own cases with <samp>Mine</samp>; deal with anything <b>overdue</b> first.</li>
+  <li>Open the notification bell: mentions and reminders are questions waiting for you.</li>
+  <li>Look at <samp>Unassigned</samp>: cases nobody has taken yet.</li>
+  <li>Move to the alert queue (<a href="#queue"></a>).</li>
+</ul>
+<h3>Before you leave</h3>
+<ul class="check">
+  <li>Write a <b>note</b> on each case you worked: what you did, and what the next person should do. The <samp>Handover</samp> screen shows the last note of each case, so this <b>is</b> the handover.</li>
+  <li>Every case you are waiting on is on hold, with what it is waiting for (<a href="#hold"></a>).</li>
+  <li>If the next shift must take over a case you could not finish, do not just <samp>Release</samp> it; tell the SOC lead so they can assign it. A released case has no owner.</li>
+  <li>Tell the SOC lead about alerts that should be ignored; only they can do it.</li>
+</ul>
+<div class="box info"><h4>How the SLA is counted</h4>
+<p>Two clocks run. <b>First response</b> stops when someone takes the case, starts work on it, or writes a note or a task answer. <b>Resolution</b> stops when the case is closed. Both start from <b>when the incident happened</b> (<samp>Incident time</samp>), not from when the case was opened. If you turn a two-hour-old incident into a case now, two hours of the SLA are already gone. Putting a case on hold does not stop the clock. The targets below are the ones Black Ticket is installed with; your administrators may have set others.</p>
+<table class="narrow">
+  <thead><tr><th>Severity</th><th>First response</th><th>Resolution</th></tr></thead>
+  <tbody>
+    <tr><td>CRITICAL</td><td>1 hour</td><td>4 hours</td></tr>
+    <tr><td>HIGH</td><td>4 hours</td><td>24 hours</td></tr>
+    <tr><td>MEDIUM</td><td>8 hours</td><td>72 hours</td></tr>
+    <tr><td>LOW</td><td>24 hours</td><td>7 days</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="box ok"><h4>The L1 flow on one card</h4>
+<ol>
+  <li>Read what the queue already knows: <samp>Seen on an open case</samp> → same incident? → <samp>Merge into BT-…</samp></li>
+  <li>If not, click the alert → read → <samp>Open case</samp>.</li>
+  <li><b>Immediately</b> <samp>Take case</samp>. It now has an owner, and the first-response SLA stops.</li>
+  <li>Answer the tasks: what you looked at, over what window, what you saw.</li>
+  <li>Add indicators: check the <b>type</b> and the <b>IOC</b> flag.</li>
+  <li>Read the correlations; escalate if needed.</li>
+  <li>Waiting for someone? <samp>Put on hold</samp>, with the reason. End of shift? Write a note.</li>
+  <li><samp>Close case</samp>: the right resolution, a three-part summary.</li>
+</ol></div>
+
+<h2 id="signin" class="break">Signing in</h2>
+<div class="shot"><figure data-shot="sign-in"><figcaption>The sign-in screen.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Username</samp><span>Your username</span></li>
+  <li><samp>Password</samp><span>Your password</span></li>
+  <li><samp>Sign in</samp><span>If your account has two-factor authentication, the code is asked next</span></li>
+</ol></div>
+<ul>
+  <li><b>On first sign-in</b> you are asked to change your password. The temporary password from your administrator works once.</li>
+  <li>If two-factor authentication is on for your account, the six-digit code is asked <b>after</b> the password has been accepted. One of your recovery codes works too.</li>
+  <li>If your organisation uses single sign-on (SSO), you will see <samp>Sign in with your organisation account</samp>; you sign in with that account and have no separate Black Ticket password.</li>
+  <li>The addresses, file names and commands drifting in the background are decoration. They are invented examples, not events in your network.</li>
+</ul>
+<div class="box warn"><h4>Five wrong attempts</h4>
+<p>After five wrong attempts your address is locked out of the account for <b>15 minutes</b>. The screen keeps saying the username or password is wrong, <b>even for the right password</b>; otherwise the lock would tell an attacker when a guess was correct. Wait, or ask an administrator. Sessions that are already open carry on. Every sign-in, successful or not, is written to the audit log, and a session ends by itself after a period of inactivity.</p></div>
+
+<h2 id="handover" class="break">Handover: what the last shift left you</h2>
+<p>The <samp>Handover</samp> screen lists every open case, the soonest SLA deadline first. It refreshes itself every minute.</p>
+<div class="shot"><figure data-shot="handover"><figcaption>The start of Maya's shift. One case is already overdue, one is on hold, and the last one shown has no owner.</figcaption></figure>
+<ol class="legend">
+  <li><b>Boxes</b><span>Open and unassigned cases, those past their SLA, alerts still waiting</span></li>
+  <li><b>Filters</b><span><samp>All</samp>, <samp>Mine</samp>, <samp>Unassigned</samp>, <samp>On hold</samp>. Start with <samp>Mine</samp>.</span></li>
+  <li><b>On hold</b><span>What the case is waiting for, and when its owner is reminded</span></li>
+  <li><b>Last note</b><span>The latest note on the case, with author and time. <i>No notes yet</i> means you have to open the case to know where it stands.</span></li>
+</ol></div>
+
+<h2 id="dashboard" class="break">Dashboard: reading the situation</h2>
+<div class="shot"><figure data-shot="dashboard" data-width="90"><figcaption>The dashboard.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Open Cases</samp><span>All open cases</span></li>
+  <li><samp>Assigned To Me</samp><span>Open cases assigned to you</span></li>
+  <li><samp>Alerts Waiting</samp><span>Alerts in the queue waiting for a decision</span></li>
+  <li><samp>SLA Breached</samp><span>Open cases that missed their SLA target</span></li>
+  <li><samp>Next Up</samp><span>Cases closest to their deadline; ownerless ones say <i>unassigned</i></span></li>
+  <li><b>Period</b><span>What the activity cards count over. Cards marked <samp>Now</samp> show the present and do not change with it.</span></li>
+  <li><b>Search box</b><span>An IP, hash or domain goes to indicator search; anything else to case search</span></li>
+  <li><b>Bell</b><span>Unread notifications (<a href="#mine"></a>)</span></li>
+</ol></div>
+<div class="box info"><h4>Every number on the dashboard is clickable</h4>
+<p>Clicking a tile, a bar or an SLA row takes you to the records behind it, and the target page shows the applied filter as a chip. The dashboard is yours: add, remove and reorder widgets with <samp>Edit dashboard</samp>.</p></div>
+
+<h2 id="queue" class="break">The alert queue</h2>
+<p>Alerts sent by SIEM and EDR systems collect on the <samp>Alerts</samp> screen, which refreshes itself every 30 seconds. For every waiting alert, Black Ticket has already looked up whether its indicators were seen before.</p>
+<div class="shot"><figure data-shot="alerts"><figcaption>The top of the alert queue. The colour of the left edge shows the severity.</figcaption></figure>
+<ol class="legend">
+  <li><b>Search</b><span>Title, source id or an indicator, then <kbd>Enter</kbd>. Defanged input such as <code>185.220.101[.]4</code> works.</span></li>
+  <li><b>Status filter</b><span><samp>NEW</samp> is what nobody has decided on yet; <samp>All</samp> includes the history</span></li>
+  <li><b>Title</b><span>Click it to open the alert in place. <b>Always read it before deciding.</b></span></li>
+  <li><samp>Open case</samp><span>Turns the alert into a <b>new</b> case</span></li>
+  <li><samp>Merge</samp><span>Adds the alert to an <b>existing</b> case that you search for</span></li>
+  <li><samp>Seen on an open case</samp><span>An open case already has this indicator: who has it, and what is shared. Read this first.</span></li>
+  <li><samp>Seen before</samp><span>No open case has it, but a closed one did; this is how that case ended</span></li>
+</ol></div>
+<ul>
+  <li>An alert with neither line, such as the first one, carries nothing the team has recorded before.</li>
+  <li><samp>Seen before · last verdict BENIGN</samp> is a hint, not a decision. Read why it was benign, and check that the reason still holds.</li>
+  <li>If the same alert is sent twice, it is accepted once. Not seeing a duplicate is the correct behaviour.</li>
+</ul>
+
+<h2 id="review" class="break">Reviewing an alert and deciding</h2>
+<div class="shot"><figure data-shot="alert-details"><figcaption>The first alert, opened by clicking its title.</figcaption></figure>
+<ol class="legend">
+  <li><b>Description</b><span>What did the rule catch? Here one source tried to sign in to many accounts in a short window. 19 failures against 14 accounts are not explained by one mistyped password.</span></li>
+  <li><samp>Indicators</samp><span>Carried into the case automatically. Beside each one you see on how many cases it is; whitelisted and noisy ones are marked and never point to a case.</span></li>
+  <li><samp>MITRE</samp><span>The ATT&amp;CK technique, carried into the case too</span></li>
+  <li><samp>Raw payload</samp><span>The event as the source system sent it</span></li>
+</ol></div>
+<p class="small">The alert text is written by the rule in your SIEM or EDR, not by Black Ticket, and appears in whatever language the rule was written in.</p>
+<h3>Decision table</h3>
+<table>
+  <thead><tr><th style="width:36%">Situation</th><th style="width:20%">Decision</th><th>Note</th></tr></thead>
+  <tbody>
+    <tr><td>An open case already exists for the same attack</td><td><samp>Merge into BT-…</samp> or <samp>Merge</samp></td><td><b>Check this first.</b> A separate case for the second and third alert splits the work.</td></tr>
+    <tr><td>Malicious or suspicious, needs investigating</td><td><samp>Open case</samp></td><td>If in doubt, open a case. Closing a case costs less than recovering a missed attack.</td></tr>
+    <tr><td>Clearly known and harmless: approved scan, planned test, known broken rule</td><td>Ask your SOC lead</td><td>Only SOC leads and administrators can <samp>Ignore</samp> an alert. Tell them which alert, and why it is harmless.</td></tr>
+  </tbody>
+</table>
+<div class="box danger"><h4><samp>Open case</samp> does not ask for confirmation</h4>
+<p>It creates the case the moment you click it and takes you there. <samp>Merge into BT-…</samp> also acts at once, and <b>a merge cannot be undone</b>. If you are not sure it is the same incident, open the case first by clicking its number.</p></div>
+
+<h2 id="merge" class="break">Merging into an existing case</h2>
+<p>When a second alert for the same attack arrives, add it to the existing case instead of opening a new one. Here a second password spraying alert has come in, a few minutes after Maya opened BT-2026-000205 for the first (<a href="#open"></a>).</p>
+<div class="shot"><figure data-shot="alert-merge"><figcaption>The second alert. The queue has recognised the address, and the merge panel is open as well.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Merge into BT-…</samp><span>The short way: adds the alert to the case the queue found</span></li>
+  <li><b>Search box</b><span>The other way, after <samp>Merge</samp>: type a word from the case title, or its number</span></li>
+  <li><b>Result</b><span>Pick the case. Check the number, title and severity.</span></li>
+  <li><samp>Merge</samp><span>Stays disabled until a case is selected</span></li>
+</ol></div>
+<p>Merging adds the alert's indicators to the case; indicators the case already has are not added twice. An alert cannot be merged into a closed case: reopen the case first, or open a new one.</p>
+<div class="box warn"><h4>The same word is not the same incident</h4>
+<p>The search also returns older cases with similar titles, such as “Password spraying from a hosting provider” above. Before merging, confirm that the source and the time window really are the same. If in doubt, choose <samp>Open case</samp>: if the two cases share an indicator, they are linked anyway (<a href="#related"></a>).</p></div>
+
+<h2 id="open" class="break">Opening and taking a case</h2>
+<p><samp>Open case</samp> takes you straight to the new case. A confirmation appears bottom right.</p>
+<div class="shot"><figure data-shot="case-new"><figcaption>A case just opened from an alert. Status <b>NEW</b>, assignee <i>unassigned</i>.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Take case</samp><span>Makes the case yours. <b>The first thing to do after opening it.</b></span></li>
+  <li><samp>Start work</samp><span>Sets the status to IN PROGRESS without assigning the case</span></li>
+  <li><samp>Put on hold</samp><span>For waiting on an outside reply (<a href="#hold"></a>)</span></li>
+  <li><samp>Close case</samp><span>Opens the closing form (<a href="#close"></a>)</span></li>
+  <li><samp>Assignee</samp><span>Still <i>unassigned</i></span></li>
+</ol></div>
+<div class="box danger"><h4>Opening a case does not assign it to you</h4>
+<p>On a case you opened you become the <samp>Reporter</samp>, but the <samp>Assignee</samp> stays empty. Until you press <samp>Take case</samp> the case has no owner, and the first-response clock keeps running.</p></div>
+<div class="box ok"><h4><samp>Take case</samp> does three things</h4>
+<ul>
+  <li>assigns the case to you,</li>
+  <li>sets the status to IN PROGRESS, so you do not also need <samp>Start work</samp>,</li>
+  <li>stamps the <samp>First response</samp> time: the first-response SLA stops here.</li>
+</ul></div>
+<p>Because the case came from an alert, its title, severity, description, MITRE techniques and indicators were carried over. The category was set too, and the matching playbook has already added its questions (<a href="#tasks"></a>).</p>
+
+<h2 id="overview" class="break">Overview: the case record</h2>
+<div class="shot"><figure data-shot="case-overview"><figcaption>After <samp>Take case</samp>: the assignee and the first response are filled in.</figcaption></figure>
+<ol class="legend">
+  <li><b>Status</b><span>Next to it: severity, TLP, PAP and category</span></li>
+  <li><samp>Release</samp><span>Replaces <samp>Take case</samp> once you own the case; drops it from you</span></li>
+  <li><samp>SLA</samp><span>Time left, or how far past the deadline</span></li>
+  <li><samp>Details</samp><span>Who has the case, and when each clock is due</span></li>
+  <li><samp>Edit case</samp><span>Title, description, severity, TLP/PAP and tags. Changing the severity recalculates the SLA.</span></li>
+</ol></div>
+<h3>TLP and PAP</h3>
+<table>
+  <thead><tr><th style="width:10%">Field</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><b>TLP</b></td><td>Who this information may be shared with: <b>WHITE</b> (anyone) · <b>GREEN</b> (community) · <b>AMBER</b> (inside the organisation, need-to-know) · <b>RED</b> (named recipients only)</td></tr>
+    <tr><td><b>PAP</b></td><td>How actively the indicators may be investigated. Scanning an IP can tell the attacker they are being watched; PAP sets that limit. With PAP:AMBER or RED, ask before doing anything that touches the indicator directly.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="notes" class="break">Notes: keeping everyone informed</h2>
+<p>The <samp>Notes</samp> tab is for everything that is not the answer to a task: what you tried, who you called, what should happen next.</p>
+<div class="shot"><figure data-shot="notes"><figcaption>Maya tells Owen that their cases share an address.</figcaption></figure>
+<ol class="legend">
+  <li><b>Note</b><span>Write what you did and what comes next. <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Enter</kbd> submits.</span></li>
+  <li><b>Mention</b><span>Type <code>@</code> and pick a colleague; they get a notification that opens the note</span></li>
+  <li><samp>Add note</samp><span>Saves it. Notes <b>cannot be edited or removed</b>.</span></li>
+  <li><b>Earlier notes</b><span>With author and time. The newest one is what <samp>Handover</samp> shows.</span></li>
+</ol></div>
+<p>You can write a note on somebody else's case too. That is how you answer when you are mentioned. A closed case takes no new notes.</p>
+
+<h2 id="tasks" class="break">Tasks: answering the questions</h2>
+<p>Every task carries a question. That is the difference between a note that says “done” and a record that is still useful a month later. Every case starts with the <b>Standard triage</b> questions: Log Review, False Positive, Enterprise Search, Containment and Executive Summary. Phishing and EDR cases get further questions of their own.</p>
+<div class="shot"><figure data-shot="tasks"><figcaption>One question answered, the next answer being written.</figcaption></figure>
+<ol class="legend">
+  <li><b>Progress</b><span>Questions answered, and tasks done</span></li>
+  <li><b>Playbooks</b><span><samp>Add questions</samp> adds another playbook's questions, never twice; <samp>New task</samp> adds one of your own.</span></li>
+  <li><b>Circle</b><span>Shows the status; click it to mark the task as done</span></li>
+  <li><b>Answer</b><span>With author and time. <samp>Add another answer…</samp> goes beneath it.</span></li>
+  <li><b>Answer field</b><span>Type under the question. <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Enter</kbd> also submits.</span></li>
+  <li><samp>Add</samp><span>Saves the answer; <samp>Discard</samp> throws it away</span></li>
+  <li><b>Status</b><span>Not started · In progress · Done · Not applicable</span></li>
+</ol></div>
+<div class="box danger"><h4>Answers cannot be edited afterwards</h4>
+<p>They are the record. If you got something wrong or left something out, add a new answer beneath it and say that it corrects the previous one.</p></div>
+<h3>A good answer</h3>
+<table>
+  <thead><tr><th style="width:32%">Weak</th><th>Good</th></tr></thead>
+  <tbody><tr><td>“Logs checked, nothing found.”</td><td>“VPN gateway and directory sign-in logs, 24 Dec 05:30 to 06:30. 19 failed attempts from 203.0.113.24 against 14 accounts, none successful.”</td></tr></tbody>
+</table>
+<p>A good answer says three things: <b>what was looked at, over what window, what was seen</b>. “Nothing found” is a finding too, but nobody can rely on it unless it says where you looked.</p>
+
+<h2 id="hold">Putting a case on hold</h2>
+<p>While you wait for someone else, a reply from the user or logs from another team, put the case on hold. The next shift then sees at a glance that it is not forgotten.</p>
+<div class="shot half"><figure data-shot="hold"><figcaption>The <samp>Put on hold</samp> dialog.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Waiting for</samp><span>Who or what you are waiting for. Required.</span></li>
+  <li><samp>Remind on</samp><span>Optional. If the case is still on hold then, its assignee is notified.</span></li>
+  <li><samp>Put on hold</samp><span>Sets the status to PENDING</span></li>
+</ol></div>
+<p>The reason stays at the top of the case and on the <samp>Handover</samp> screen. <samp>Change</samp> edits it; <samp>Start work</samp> takes the case off hold and clears both the reason and the reminder.</p>
+<div class="box warn"><h4>The clock keeps running</h4><p>A case on hold can still miss its SLA. Set the reminder well before the deadline.</p></div>
+
+<h2 id="observables" class="break">Observables: adding indicators</h2>
+<p>Indicators (IP, domain, URL, hash, e-mail, username, file name…) are what correlation runs on: every indicator you add is compared against every other case at once.</p>
+<h3>Adding by pasting</h3>
+<p>Paste a log line, a mail header or a chat message into <samp>Paste anything</samp>; the indicators are picked out for you. Defanged forms (<code>185.220.101[.]4</code>, <code>hxxp://</code>) are recognised too.</p>
+<div class="shot"><figure data-shot="observables-paste"><figcaption>Four indicators picked out of two VPN log lines. Two of them have the wrong type.</figcaption></figure>
+<ol class="legend">
+  <li><b>Paste area</b><span>Paste the text as it is</span></li>
+  <li><b>Type</b><span><b>Check every row.</b> <code>m.hale</code> is a username, but was recognised as a DOMAIN.</span></li>
+  <li><samp>IOC</samp><span>Ticked by default. A victim account is not malicious; untick it.</span></li>
+  <li><samp>Add 4 observable(s)</samp><span>Adds them all once you have checked them</span></li>
+</ol></div>
+<div class="box danger"><h4>Two checks before adding</h4>
+<ul>
+  <li><b>Type.</b> Usernames with a dot in them are mistaken for domain names. Correct the type to <samp>USERNAME</samp>; with the wrong type, the same account on another case is not recognised. For a pasted URL, also check that a full stop or comma from the end of the sentence has not come along.</li>
+  <li><b>IOC flag.</b> IOC means “this is malicious”, not “this was seen in the incident”. Untick it for victim accounts, your own servers and legitimate services. Indicators that came <b>with the alert</b> are the other way round: they arrive unflagged; flag them once you have confirmed they are malicious.</li>
+</ul></div>
+<p><b>One at a time:</b> on the <samp>Or add one directly</samp> row, type the value first, then choose the type. While you type, the system guesses the type and overwrites an earlier choice.</p>
+<h3 class="break">The indicator table</h3>
+<div class="shot"><figure data-shot="observables-table"><figcaption>The corrected table: the attacking addresses are IOC, the victim accounts are USERNAME and not IOC.</figcaption></figure>
+<ol class="legend">
+  <li><samp>IOC</samp><span>The malicious flag; can be changed here too</span></li>
+  <li><samp>TLP</samp><span>The sharing limit for this indicator</span></li>
+  <li><samp>Seen on</samp><span>How many cases have it. More than 1 means other cases do too (<a href="#related"></a>).</span></li>
+  <li><b>Look up</b><span>Opens the lookup menu; right-clicking the value does the same</span></li>
+  <li><samp>remove</samp><span>Takes the indicator off the case, after a confirmation</span></li>
+</ol></div>
+<h3>Looking an indicator up outside</h3>
+<div class="beside"><figure data-shot="lookup-menu"><figcaption>The lookup menu.</figcaption></figure>
+<div>
+  <p>The menu lists the services your administrators set up and opens the one you pick in a new tab. It is also in the alert queue, on the <samp>Observables</samp> screen and in the new-case radar.</p>
+  <ul>
+    <li>Only lookups that make sense are offered. Private addresses, internal names, usernames and your organisation's own domains are never sent out, so those rows have no button.</li>
+    <li>On a <b>PAP:RED</b> case, or for a <b>TLP:RED</b> indicator, no outside service is offered.</li>
+  </ul>
+  <div class="box warn"><h4>A lookup leaves the building</h4><p>It sends the indicator to that service, where others may see that somebody asked. With PAP:AMBER, think first.</p></div>
+</div></div>
+
+<h2 id="related" class="break">Correlation and related cases</h2>
+<p>If an indicator you add is also on another case, the two cases are linked automatically, and a yellow notice tells you at once:</p>
+<div class="shot"><figure data-shot="correlation-notice"><figcaption>Three correlations, to two cases: Owen's shares both the address and the account <code>d.brooks</code>.</figcaption></figure></div>
+<div class="shot"><figure data-shot="related" data-width="90"><figcaption>The <samp>Related cases</samp> tab: one open case, and one closed as a true positive.</figcaption></figure>
+<ol class="legend">
+  <li><samp>correlated</samp><span>Linked by the system because an indicator is shared</span></li>
+  <li><samp>Shared indicators</samp><span>What the cases have in common</span></li>
+  <li><samp>Link a case manually</samp><span>For cases that belong together without sharing an indicator; you are asked for the relationship and a reason</span></li>
+</ol></div>
+<h3>What to do when a correlation appears</h3>
+<ol>
+  <li><b>Open and read</b> the related cases: same actor, same campaign, or coincidence?</li>
+  <li>If a related case is <b>open and owned by someone else</b>, mention its owner in a note (<a href="#notes"></a>). Two analysts may be working the same incident separately.</li>
+  <li>If the shared indicator is noise, such as your organisation's own outgoing address, tell the SOC lead; once whitelisted it will not link cases again.</li>
+  <li>Write your finding into the matching task, here Enterprise Search.</li>
+</ol>
+
+<h2 id="map" class="break">Attack Map and Timeline</h2>
+<p>The <samp>Attack Map</samp> shows the campaign this case belongs to and where it may go next, built from your team's own links and ATT&amp;CK tags.</p>
+<div class="shot"><figure data-shot="attack-map"><figcaption>Maya's case together with the two it is linked to.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Kill Chain</samp><span>Stages the campaign has reached are filled, a dot marks this case's own, the likely next ones are outlined in orange</span></li>
+  <li><samp>Campaign</samp><span>The linked cases in the order they happened. Hover an arc to see what is shared; click a case to open its map.</span></li>
+  <li><samp>Next Likely Moves</samp><span>What followed in your own earlier cases, and what usually follows in the kill chain</span></li>
+</ol></div>
+<p>These are patterns, not certainties. Use them to decide what to look for: here, whether mailbox access followed the sign-in attempts.</p>
+<div class="shot"><figure data-shot="timeline" data-width="78"><figcaption>The <samp>Timeline</samp>: who did what, and when. Automatic links are recorded with their reason.</figcaption></figure></div>
+<p>The timeline shows activity only; answers stay on their tasks and notes on <samp>Notes</samp>. When you take over a case, read its notes first, then its timeline.</p>
+
+<h2 id="search" class="break">Searching indicators across all cases</h2>
+<p>The fastest answer to “has this address hit us before?”: the <samp>Observables</samp> screen searches across every case. Typing an IP, hash or domain into the search box in the top bar brings you here too.</p>
+<div class="shot"><figure data-shot="observables-search"><figcaption>Searching 185.220.101.4 (after Maya closed the case).</figcaption></figure>
+<ol class="legend">
+  <li><b>Search box</b><span>Type the value; the system guesses its type. Narrow with <samp>Any type</samp> and <samp>IOC only</samp>.</span></li>
+  <li><b>First and last seen</b><span>When your team recorded it</span></li>
+  <li><b>Cases</b><span>Every case that has it, with status and severity</span></li>
+</ol></div>
+<p>The queue does this for the indicators inside an alert. Search yourself for anything you learn on the way: an address from a log, a sender from a mail, a hash from a colleague. The closing summaries of older cases will save you time. To find <b>alerts</b> that carry an indicator, search the alert queue instead.</p>
+
+<h2 id="byhand" class="break">Opening a case by hand</h2>
+<p>For a report that did not come in as an alert, such as a phone call or a forwarded mail: <samp>Cases</samp> → <samp>New case</samp>, or the <kbd>c</kbd> key anywhere. While you type, the <b>Case Radar</b> on the right looks up every indicator in your text.</p>
+<div class="shot"><figure data-shot="new-case" data-width="86"><figcaption>A reported phishing mail. The radar knows both the address and the domain.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Title</samp><span>One sentence that still explains the case in a list a month from now. The only required field.</span></li>
+  <li><samp>Description</samp><span>What was seen, where, and by whom. Defanged indicators are fine.</span></li>
+  <li><samp>Assign to me</samp><span>Makes the case yours from the start</span></li>
+  <li><samp>Incident time</samp><span>When it <b>happened</b>, not when you fill in the form: the SLA starts here</span></li>
+  <li><samp>Possible duplicate</samp><span>An open case already has one of these indicators. Read it before opening a second one.</span></li>
+  <li><samp>Last verdict</samp><span>How the most recent closed case with this indicator ended</span></li>
+  <li><b>Tick</b><span>Ticked indicators are added to the case. Untick what does not belong to the incident.</span></li>
+</ol></div>
+
+<h2 id="close" class="break">Closing the case</h2>
+<h3>Before closing</h3>
+<ul class="check">
+  <li>Is every task answered or marked <samp>Not applicable</samp>?</li>
+  <li>Are the indicator types and IOC flags right?</li>
+  <li>Have the related cases been read and, where needed, their owners told?</li>
+  <li>If an action beyond your authority was needed (blocking, password reset, device isolation), was it escalated (<a href="#escalate"></a>)?</li>
+</ul>
+<div class="shot half"><figure data-shot="close"><figcaption>The <samp>Close case</samp> form.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Resolution</samp><span>The verdict, from the table below</span></li>
+  <li><samp>Closing summary</samp><span>What happened, what was done, what the next shift needs to know. At least 10 characters; aim for three sentences.</span></li>
+  <li><samp>Close case</samp><span>Closes the case; the resolution SLA stops</span></li>
+</ol></div>
+<table>
+  <thead><tr><th style="width:24%">Resolution</th><th>When to choose it</th></tr></thead>
+  <tbody>
+    <tr><td><b>TRUE POSITIVE</b></td><td>Malicious or unauthorised activity really took place. An attack attempt belongs here even if it failed.</td></tr>
+    <tr><td><b>FALSE POSITIVE</b></td><td>The rule fired wrongly; the activity it describes did not happen. Give the rule owner feedback.</td></tr>
+    <tr><td><b>BENIGN</b></td><td>The activity is real but harmless and expected: an approved scan, a planned test, an authorised admin action.</td></tr>
+    <tr><td><b>DUPLICATE</b></td><td>A copy of another case. Say which case in the summary; link it manually if needed.</td></tr>
+    <tr><td><b>INDETERMINATE</b></td><td>Not enough evidence to decide (no logs, retention expired). Say what is missing.</td></tr>
+  </tbody>
+</table>
+<div class="box ok"><h4>Example closing summary</h4>
+<p>“External password spraying from 203.0.113.24 and 185.220.101.4 against 14 VPN accounts; no successful sign-in. Both addresses blocked on the firewall (request 8830), the two accounts tried by both were reset. Next shift: watch VPN sign-ins for these accounts for 48 hours; BT-2026-000200 shares an address and stays open.”</p></div>
+<div class="shot"><figure data-shot="closed" data-width="84"><figcaption>The closed case.</figcaption></figure>
+<ol class="legend">
+  <li><samp>CLOSED</samp><span>The verdict stands beside it</span></li>
+  <li><samp>Closing Summary</samp><span>Also what the Case Radar shows the next time one of these indicators turns up. Write it for that reader.</span></li>
+  <li><samp>Reopen</samp><span>After a confirmation, puts the case back to work. To change anything on a closed case, reopen it first.</span></li>
+</ol></div>
+
+<h2 id="escalate" class="break">Escalation: when to take it up a level</h2>
+<p>L1's job is not to solve every case to the end; it is to get the right case to the right person in time. The triggers below are a <b>suggested starting point</b>. Your organisation's escalation procedure and contact channel take precedence.</p>
+<table>
+  <thead><tr><th style="width:44%">Trigger</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>Severity <b>CRITICAL</b></td><td>Open the case, take it, and tell the SOC lead <b>without waiting</b></td></tr>
+    <tr><td>Any sign of a <b>successful</b> compromise (successful sign-in, running malware, data leaving)</td><td>Escalate immediately; containment decisions are not L1's to make</td></tr>
+    <tr><td>An action such as blocking, password reset or device isolation is needed</td><td>Request the action; record who approved it in the Containment task</td></tr>
+    <tr><td>Correlation shows the same indicator on more than one <b>open</b> case</td><td>Possible campaign: tell the SOC lead and mention the case owners in a note</td></tr>
+    <tr><td>You will miss the SLA and know you cannot make it</td><td>Say so before the deadline; the lead can reassign</td></tr>
+    <tr><td>An alert should be ignored, or a case must go to someone else</td><td>Only the SOC lead can do either</td></tr>
+    <tr><td>You are not sure</td><td>Ask. A case closed without asking costs more than a question asked.</td></tr>
+  </tbody>
+</table>
+<div class="box ok"><h4>What to say when escalating</h4>
+<p>The case number, a one-sentence summary, why you are escalating and what you have done so far. The detail is already in the case. On a well-kept case, an escalation is a number and a sentence. An <code>@</code> mention reaches the SOC lead inside Black Ticket; for anything urgent, call as well.</p></div>
+
+<h2 id="why">“Why can't I do this?”</h2>
+<table>
+  <thead><tr><th style="width:44%">Situation</th><th>Reason and fix</th></tr></thead>
+  <tbody>
+    <tr><td>There is no <samp>Ignore</samp> button</td><td>Dismissing alerts is for SOC leads and administrators</td></tr>
+    <tr><td>No <samp>Take case</samp> on someone else's case</td><td>You can only take unassigned cases; the SOC lead assigns</td></tr>
+    <tr><td>The status buttons are greyed out</td><td>The case is neither assigned to you nor opened by you. You can still write a note.</td></tr>
+    <tr><td>I cannot correct my answer or my note</td><td>By design: they are the record. Add a new one beneath.</td></tr>
+    <tr><td>My username was added as a DOMAIN</td><td>Take it out with <samp>remove</samp> and add it again: value first, then type (<a href="#observables"></a>)</td></tr>
+    <tr><td>There is no lookup button beside an indicator</td><td>It is internal, private or a type no service knows</td></tr>
+    <tr><td>I cannot merge into a closed case</td><td>Reopen that case first, or open a new one</td></tr>
+    <tr><td>The same alert does not appear twice</td><td>Correct behaviour: it is accepted once</td></tr>
+    <tr><td>I cannot edit a closed case</td><td>Reopen it first; that is recorded too</td></tr>
+    <tr><td>I cannot see the administration menu</td><td>Your role has no administration rights</td></tr>
+    <tr><td>My password is right, but the screen says it is wrong</td><td>After five wrong attempts, wait 15 minutes or ask an administrator (<a href="#signin"></a>)</td></tr>
+  </tbody>
+</table>
+<p>Where you get stuck, the message on screen usually gives the reason too. If it does not, ask a SOC lead or an administrator: every action is in the audit log, so what happened can always be found.</p>
+
+<h2 id="mine" class="break">My cases, notifications, shortcuts</h2>
+<div class="shot"><figure data-shot="cases" data-width="86"><figcaption>The <samp>Cases</samp> screen with the <samp>Mine</samp> filter on.</figcaption></figure>
+<ol class="legend">
+  <li><samp>Mine</samp><span>Open cases assigned to you</span></li>
+  <li><samp>Unassigned</samp><span>Cases with no owner: work you can take</span></li>
+  <li><samp>Breached</samp><span>Cases that missed their SLA</span></li>
+  <li><b>Active filter</b><span>Click the chip to remove it; <samp>Clear all</samp> removes every filter</span></li>
+</ol></div>
+<h3>Notifications</h3>
+<div class="beside"><figure data-shot="notifications"><figcaption>The notification list.</figcaption></figure>
+<div>
+  <p>You are notified when</p>
+  <ul>
+    <li>a case is <b>assigned</b> to you (not when you take it yourself),</li>
+    <li>a colleague <b>mentions</b> you in a note,</li>
+    <li>the <b>reminder</b> on one of your cases on hold is due,</li>
+    <li>a case you own or opened <b>misses its SLA</b>,</li>
+    <li>a case you opened <b>has had no first response</b>: take it, or tell the SOC lead.</li>
+  </ul>
+  <p>If your organisation has set up outbound e-mail, you may get these by e-mail too. <samp>Mark all read</samp> clears the count.</p>
+</div></div>
+<h3>Keyboard shortcuts</h3>
+<table class="keys">
+  <tbody>
+    <tr><td><kbd>g</kbd> then <kbd>h</kbd></td><td>Handover</td><td><kbd>/</kbd></td><td>Search</td></tr>
+    <tr><td><kbd>g</kbd> then <kbd>a</kbd></td><td>Alerts</td><td><kbd>c</kbd></td><td>New case</td></tr>
+    <tr><td><kbd>g</kbd> then <kbd>c</kbd></td><td>Cases</td><td><kbd>[</kbd></td><td>Collapse or expand the sidebar</td></tr>
+    <tr><td><kbd>g</kbd> then <kbd>o</kbd></td><td>Observables</td><td><kbd>?</kbd></td><td>Shortcut help</td></tr>
+    <tr><td><kbd>g</kbd> then <kbd>d</kbd></td><td>Dashboard</td><td><kbd>Esc</kbd></td><td>Close menus and dialogs</td></tr>
+  </tbody>
+</table>
+<p>Shortcuts do not fire while a text field has focus; typing “c” in the search box does not open a form.</p>
+
+</main>
+</body>
+</html>

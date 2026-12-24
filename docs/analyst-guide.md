@@ -378,8 +378,9 @@ the day.
 
 The bell at the top right carries the unread count. Events that raise a
 notification: a case being assigned to you, a colleague mentioning you in a note, the
-reminder on a case you put on hold, a case you own breaching its SLA, a case nobody
-has taken yet, and the alert queue passing its threshold.
+reminder on a case you put on hold, and a case you own or opened missing its first
+response or its SLA. SOC leads and administrators are also told about late cases that
+nobody has taken, and when the alert queue grows too long.
 
 If your organisation has configured outbound mail, assignments, mentions, reminders
 and missed resolution targets arrive as e-mail too, so you hear about them when you
