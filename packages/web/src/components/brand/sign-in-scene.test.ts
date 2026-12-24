@@ -5,12 +5,12 @@ import {
   LEAVE_SECONDS,
   digitAt,
   digitLeaving,
-  emblemAtRest,
   fitEmblem,
   layoutDigits,
   layoutIndicators,
   pickGroup,
   randomFrom,
+  restsFor,
   type Box,
 } from './sign-in-scene';
 
@@ -31,8 +31,8 @@ describe('the sign-in backdrop', () => {
       expect(y).toBeCloseTo(digit.y);
       expect(opacity).toBeLessThan(0.5);
     }
-    expect(emblemAtRest(ASSEMBLED_AT / 2)).toBe(false);
-    expect(emblemAtRest(ASSEMBLED_AT + 0.1)).toBe(true);
+    expect(restsFor(ASSEMBLED_AT / 2)).toBe(0);
+    expect(restsFor(ASSEMBLED_AT + 0.1)).toBeGreaterThan(0);
   });
 
   it('is empty by the time the app takes over', () => {
@@ -55,23 +55,19 @@ describe('the sign-in backdrop', () => {
   ])('keeps indicators off the form on %s', (_name, width, height, mark, clear) => {
     for (const { x, y } of layoutIndicators(width, height, mark, clear, randomFrom(2))) {
       const inside =
-        x + 98 > clear.x &&
-        x < clear.x + clear.width &&
-        y > clear.y &&
-        y < clear.y + clear.height;
+        x + 98 > clear.x && x < clear.x + clear.width && y > clear.y && y < clear.y + clear.height;
       expect(inside).toBe(false);
     }
   });
 
   it('never draws a line across the form', () => {
     const indicators = layoutIndicators(1_440, 900, emblem, form, randomFrom(3));
-    const random = randomFrom(4);
     let found = 0;
     for (let round = 0; round < 50; round += 1) {
-      const group = pickGroup(indicators, form, random);
+      const group = pickGroup(indicators, { form }, round);
       if (!group) continue;
       found += 1;
-      for (const { x } of [group.hub, ...group.members]) {
+      for (const { x } of [group.hub, ...group.members.map((member) => member.from)]) {
         expect(x).toBeGreaterThan(form.x + form.width);
       }
     }

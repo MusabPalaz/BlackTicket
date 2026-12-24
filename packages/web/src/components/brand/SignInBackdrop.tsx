@@ -1,44 +1,43 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useReducedMotion } from '@/lib/use-media-query';
+import { IndicatorField } from './IndicatorField';
 import {
   ASSEMBLED_AT,
-  LEAVE_SECONDS,
-  LINK_SECONDS,
   digitAt,
   digitLeaving,
-  emblemAtRest,
   fitEmblem,
   layoutDigits,
   layoutIndicators,
-  pickGroup,
   randomFrom,
+  restsFor,
   type Box,
-  type Group,
-  type Indicator,
+  type SceneLayout,
 } from './sign-in-scene';
 
 /** Beyond this many pixels a large screen gets a softer canvas, not a slower one. */
 const MAX_PIXELS = 7_000_000;
-/** The indicators drift too slowly to be worth every frame. */
-const SLOW_FRAME = 1 / 24;
 
-const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
-function prepare(canvas: HTMLCanvasElement, width: number, height: number) {
+/** Sizes the canvas to `area` of the page; drawing stays in page coordinates. */
+function cover(canvas: HTMLCanvasElement, area: Box) {
   const scale = Math.min(
     window.devicePixelRatio || 1,
     2,
-    Math.sqrt(MAX_PIXELS / Math.max(1, width * height)),
+    Math.sqrt(MAX_PIXELS / Math.max(1, area.width * area.height)),
   );
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const context = canvas.getContext('2d');
-  context?.setTransform(scale, 0, 0, scale, 0, 0);
-  return { context, scale };
+  canvas.width = Math.ceil(area.width * scale);
+  canvas.height = Math.ceil(area.height * scale);
+  Object.assign(canvas.style, {
+    left: `${area.x}px`,
+    top: `${area.y}px`,
+    width: `${canvas.width / scale}px`,
+    height: `${canvas.height / scale}px`,
+  });
+  canvas.getContext('2d')?.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale);
 }
 
 /** Both digits drawn once: stamping a picture is far cheaper than setting text. */
-function stamps(width: number, height: number, scale: number, colour: string, family: string) {
+function stamps(width: number, height: number, colour: string, family: string) {
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
   return ['0', '1'].map((digit) => {
     const stamp = document.createElement('canvas');
     stamp.width = Math.max(1, Math.ceil(width * scale));
@@ -56,80 +55,64 @@ function stamps(width: number, height: number, scale: number, colour: string, fa
   });
 }
 
-function drawIndicators(
-  context: CanvasRenderingContext2D,
-  indicators: Indicator[],
-  group: Group | null,
-  time: number,
-  sinceLinked: number,
-  strength: number,
-  colours: { content: string; surface: string },
-) {
-  const place = (indicator: Indicator) => ({
-    x: indicator.x + Math.sin(time * 0.25 + indicator.phase) * 6,
-    y: indicator.y + Math.cos(time * 0.21 + indicator.phase) * 6,
-  });
-  const hold = clamp((LINK_SECONDS - 0.4 - sinceLinked) / 1) * strength;
+/** Measures where the page put the emblem and the form, and lays the scene out around them. */
+function useSceneLayout(
+  root: RefObject<HTMLElement | null>,
+  slot: RefObject<HTMLElement | null>,
+  form: RefObject<HTMLElement | null>,
+): SceneLayout | null {
+  const [seed] = useState(() => Math.floor(Math.random() * 1_000_000));
+  const [layout, setLayout] = useState<SceneLayout | null>(null);
 
-  context.strokeStyle = colours.content;
-  context.lineWidth = 1;
-  const hub = group && place(group.hub);
-  if (group && hub) {
-    group.members.forEach((member, index) => {
-      const drawn = 1 - (1 - clamp((sinceLinked - 0.25 * index) / 0.7)) ** 3;
-      if (drawn <= 0) return;
-      const from = place(member);
-      context.globalAlpha = 0.26 * hold;
-      context.beginPath();
-      context.moveTo(from.x, from.y);
-      context.lineTo(from.x + (hub.x - from.x) * drawn, from.y + (hub.y - from.y) * drawn);
-      context.stroke();
+  useEffect(() => {
+    const [rootElement, slotElement, formElement] = [root.current, slot.current, form.current];
+    if (!rootElement || !slotElement || !formElement) return;
+
+    // An error message or a second step makes the form taller, so it is watched as
+    // well as the window. The same seed puts everything back where it was.
+    const observer = new ResizeObserver(() => {
+      const page = rootElement.getBoundingClientRect();
+      const within = (element: HTMLElement): Box => {
+        const box = element.getBoundingClientRect();
+        return {
+          x: box.x - page.x,
+          y: box.y - page.y,
+          width: box.width,
+          height: box.height,
+        };
+      };
+      const { width, height } = page;
+      const emblem = fitEmblem(within(slotElement));
+      const clear = within(formElement);
+      setLayout({
+        width,
+        height,
+        emblem,
+        form: clear,
+        seed,
+        indicators: layoutIndicators(width, height, emblem, clear, randomFrom(seed)),
+      });
     });
-  }
+    observer.observe(rootElement);
+    observer.observe(formElement);
+    return () => observer.disconnect();
+  }, [root, slot, form, seed]);
 
-  context.fillStyle = colours.content;
-  for (const indicator of indicators) {
-    const index = group?.members.indexOf(indicator) ?? -1;
-    const linked = index < 0 ? 0 : clamp((sinceLinked - 0.25 * index) / 0.4) * hold;
-    if (group?.hub === indicator && sinceLinked > 1.6 && hold > 0) continue;
-    const at = place(indicator);
-    // The word sits on the side its line does not leave from.
-    const before = index >= 0 && group !== null && group.hub.x > indicator.x;
-    context.globalAlpha = (0.2 + 0.35 * linked) * strength;
-    context.fillRect(at.x - 1.5, at.y - 1.5, 3, 3);
-    context.globalAlpha = (0.14 + 0.3 * linked) * strength;
-    context.textAlign = before && linked > 0 ? 'right' : 'left';
-    context.fillText(indicator.label, at.x + (context.textAlign === 'right' ? -9 : 9), at.y);
-  }
-
-  const shown = clamp((sinceLinked - 1.6) / 0.4) * hold;
-  if (hub && shown > 0) {
-    context.beginPath();
-    context.roundRect(hub.x - 42, hub.y - 14, 84, 28, 6);
-    context.globalAlpha = shown;
-    context.fillStyle = colours.surface;
-    context.fill();
-    context.globalAlpha = 0.32 * shown;
-    context.stroke();
-    context.globalAlpha = 0.5 * shown;
-    context.fillStyle = colours.content;
-    context.textAlign = 'center';
-    context.fillText('one case', hub.x, hub.y);
-  }
-  context.globalAlpha = 1;
+  return layout;
 }
 
 /**
- * The emblem behind the sign-in form, put together from the digits it is made of.
+ * The emblem behind the sign-in form, put together from the digits it is made of,
+ * with indicators drifting behind it.
  *
- * Two canvases, because they move at different speeds. The indicators at the
- * back drift all the time but slowly; the emblem is the expensive one, and it
- * stands still except while it assembles, when light passes over it, and on the
- * way out. A sign-in screen left open on a wall costs next to nothing.
+ * The indicators are ordinary elements moved by CSS (`IndicatorField`), so nothing
+ * is redrawn for them. The emblem is a canvas, and the expensive part: it covers
+ * the page only while digits are crossing it, then shrinks to the emblem, and is
+ * redrawn only while light passes over. In between, no clock runs at all.
  *
  * `slot` is where the layout wants the emblem and `form` what must stay clear:
  * the page decides both in CSS, and this only measures them. With reduced motion
- * the finished picture is drawn once and no clock is started.
+ * the finished picture is drawn once.
  */
 export function SignInBackdrop({
   slot,
@@ -146,176 +129,87 @@ export function SignInBackdrop({
 }) {
   const reducedMotion = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
-  const back = useRef<HTMLCanvasElement>(null);
-  const front = useRef<HTMLCanvasElement>(null);
-  /** Read by the running clock; a change must not rebuild the scene. */
-  const leavingNow = useRef(leaving);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const layout = useSceneLayout(root, slot, form);
+  /** When the emblem began to assemble. It outlives a change of layout. */
+  const startedAt = useRef<number | null>(null);
 
   useEffect(() => {
-    leavingNow.current = leaving;
-  }, [leaving]);
+    const element = canvas.current;
+    const context = element?.getContext('2d');
+    if (!element || !context || !layout) return;
 
-  useEffect(() => {
-    const rootElement = root.current;
-    const backCanvas = back.current;
-    const frontCanvas = front.current;
-    const slotElement = slot.current;
-    const formElement = form.current;
-    if (!rootElement || !backCanvas || !frontCanvas || !slotElement || !formElement) return;
+    const { width, height, emblem, form: clear, seed } = layout;
+    const style = getComputedStyle(element);
+    const { digits, pitchX, pitchY } = layoutDigits(emblem, width, height, randomFrom(seed));
+    const [zero, one] = stamps(pitchX, pitchY, style.color, style.fontFamily);
+    const target = { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 };
 
-    const seed = Math.floor(Math.random() * 1_000_000);
-    const startedAt = performance.now() - (settled ? ASSEMBLED_AT * 1_000 : 0);
+    const page: Box = { x: 0, y: 0, width, height };
+    const left = Math.max(0, Math.floor(emblem.x) - 4);
+    const top = Math.max(0, Math.floor(emblem.y) - 4);
+    const mark: Box = {
+      x: left,
+      y: top,
+      width: Math.min(width, emblem.x + emblem.width + 4) - left,
+      height: Math.min(height, emblem.y + emblem.height + 4) - top,
+    };
+    let covered: Box | null = null;
 
-    function build() {
-      const bounds = rootElement!.getBoundingClientRect();
-      const { width, height } = bounds;
-      const boxOf = (element: HTMLElement): Box => {
-        const box = element.getBoundingClientRect();
-        return {
-          x: box.x - bounds.x,
-          y: box.y - bounds.y,
-          width: box.width,
-          height: box.height,
-        };
-      };
-      const style = getComputedStyle(rootElement!);
-      const colours = {
-        content: style.color,
-        surface: style.backgroundColor,
-      };
-      const emblem = fitEmblem(boxOf(slotElement!));
-      const clear = boxOf(formElement!);
-      const random = randomFrom(seed);
-      const digits = layoutDigits(emblem, width, height, random);
-      const behind = prepare(backCanvas!, width, height);
-      const ahead = prepare(frontCanvas!, width, height);
-      if (behind.context) {
-        behind.context.font = `12px ${style.fontFamily}`;
-        behind.context.textBaseline = 'middle';
-      }
-      return {
-        width,
-        height,
-        colours,
-        emblem,
-        clear,
-        random,
-        ...digits,
-        behind: behind.context,
-        ahead: ahead.context,
-        stamps: stamps(
-          digits.pitchX,
-          digits.pitchY,
-          ahead.scale,
-          colours.content,
-          style.fontFamily,
-        ),
-        indicators: layoutIndicators(width, height, emblem, clear, random),
-      };
-    }
+    startedAt.current ??= performance.now() - (settled ? ASSEMBLED_AT * 1_000 : 0);
+    const started = startedAt.current;
+    const leftAt = leaving ? (performance.now() - started) / 1_000 : null;
 
-    let scene = build();
-    let group: Group | null = null;
-    let linkedAt = 0;
-    let leftAt: number | null = null;
-    let emblemDrawn = false;
-    let backDrawnAt = -1;
-    let frame = 0;
-
-    function drawEmblem(time: number, sinceLeft: number | null) {
-      const { ahead, pitchX, pitchY, emblem, clear } = scene;
-      if (!ahead) return;
-      const target = { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 };
-      ahead.clearRect(0, 0, scene.width, scene.height);
-      for (const digit of scene.digits) {
+    function draw(time: number, sinceLeft: number | null) {
+      const area = time < ASSEMBLED_AT || sinceLeft !== null ? page : mark;
+      // Resizing empties it, but it is filled again before anything is shown.
+      if (covered !== area) cover(element!, area);
+      covered = area;
+      context!.clearRect(area.x, area.y, area.width, area.height);
+      for (const digit of digits) {
         let now = digitAt(digit, time, emblem);
         if (sinceLeft !== null) now = digitLeaving(digit, now, sinceLeft, target);
-        const stamp = scene.stamps[now.value];
+        const stamp = now.value === 0 ? zero : one;
         if (now.opacity <= 0.01 || !stamp) continue;
-        ahead.globalAlpha = Math.min(1, now.opacity);
-        ahead.drawImage(stamp, now.x, now.y, pitchX, pitchY);
+        context!.globalAlpha = Math.min(1, now.opacity);
+        context!.drawImage(stamp, now.x, now.y, pitchX, pitchY);
       }
-      ahead.globalAlpha = 1;
+      context!.globalAlpha = 1;
     }
 
-    function drawBack(time: number, strength: number) {
-      const { behind, indicators, colours } = scene;
-      if (!behind) return;
-      behind.clearRect(0, 0, scene.width, scene.height);
-      drawIndicators(behind, indicators, group, time, time - linkedAt, strength, colours);
+    if (reducedMotion) {
+      draw(ASSEMBLED_AT, null);
+      return;
     }
 
-    function still() {
-      group = pickGroup(scene.indicators, scene.clear, scene.random);
-      linkedAt = 0;
-      drawEmblem(ASSEMBLED_AT, null);
-      drawBack(3, 1);
+    let frame = 0;
+    let timer = 0;
+    function tick() {
+      const time = (performance.now() - started) / 1_000;
+      // The light stands still underneath while the digits are carried off.
+      if (leftAt !== null) draw(leftAt, time - leftAt);
+      else draw(time, null);
+
+      const rest = leftAt === null ? restsFor(time) : 0;
+      if (rest > 0) timer = window.setTimeout(tick, rest * 1_000);
+      else frame = requestAnimationFrame(tick);
     }
-
-    function tick(now: number) {
-      frame = requestAnimationFrame(tick);
-      const time = (now - startedAt) / 1_000;
-
-      if (leavingNow.current) {
-        leftAt ??= time;
-        const sinceLeft = time - leftAt;
-        // Light and digits hold still underneath while they are carried off.
-        drawEmblem(leftAt, sinceLeft);
-        drawBack(time, 1 - clamp(sinceLeft / (LEAVE_SECONDS * 0.6)));
-        return;
-      }
-
-      const atRest = emblemAtRest(time);
-      if (!atRest || !emblemDrawn) {
-        drawEmblem(time, null);
-        // One more frame after the last movement, then it is left alone.
-        emblemDrawn = atRest;
-      }
-
-      if (time - backDrawnAt < SLOW_FRAME) return;
-      backDrawnAt = time;
-      if (time > ASSEMBLED_AT && (!group || time - linkedAt > LINK_SECONDS)) {
-        group = pickGroup(scene.indicators, scene.clear, scene.random);
-        linkedAt = time;
-      }
-      drawBack(time, clamp(time / 1.5));
-    }
-
-    /* An error message or a second step changes the form's height, not only the
-       window: both move what has to stay clear. */
-    let measured = false;
-    const observer = new ResizeObserver(() => {
-      if (!measured) {
-        measured = true;
-        return;
-      }
-      if (leavingNow.current) return;
-      scene = build();
-      group = null;
-      emblemDrawn = false;
-      backDrawnAt = -1;
-      if (reducedMotion) still();
-    });
-    observer.observe(rootElement);
-    observer.observe(formElement);
-
-    if (reducedMotion) still();
-    else frame = requestAnimationFrame(tick);
+    tick();
 
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
+      window.clearTimeout(timer);
     };
-  }, [slot, form, settled, reducedMotion]);
+  }, [layout, settled, leaving, reducedMotion]);
 
   return (
     <div
       ref={root}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 bg-[var(--color-surface)] font-mono text-[var(--color-content)] transition-colors duration-300"
+      className="pointer-events-none absolute inset-0 overflow-hidden bg-[var(--color-surface)] font-mono text-[var(--color-content)] transition-colors duration-300"
     >
-      <canvas ref={back} className="absolute inset-0 h-full w-full" />
-      <canvas ref={front} className="absolute inset-0 h-full w-full" />
+      {layout && <IndicatorField layout={layout} still={reducedMotion} leaving={leaving} />}
+      <canvas ref={canvas} className="absolute" />
     </div>
   );
 }

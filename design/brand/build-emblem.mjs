@@ -24,7 +24,7 @@ const file = (path) => new URL(path, import.meta.url);
 function readPng(bytes) {
   let header;
   const data = [];
-  for (let at = 8; at < bytes.length; ) {
+  for (let at = 8; at < bytes.length;) {
     const length = bytes.readUInt32BE(at);
     const type = bytes.toString('latin1', at + 4, at + 8);
     const body = bytes.subarray(at + 8, at + 8 + length);
@@ -85,6 +85,29 @@ const cells = Array.from({ length: ROWS }, (_, row) =>
   Array.from({ length: COLUMNS }, (_, column) => mean(column, row)),
 );
 const peak = cells.flat().sort((a, b) => b - a)[Math.floor(COLUMNS * ROWS * 0.02)];
+
+/*
+ * The upper left wing ends blunt in the render. On the sign-in screen that is the
+ * tip nearest the form, so it is drawn out to a point: the wing's upper edge is
+ * carried on to TIP, and the lower edge runs from there to meet the feathers.
+ */
+const TIP = { column: 2, row: 1.2 };
+const UPPER_SLOPE = 0.345;
+const LOWER_SLOPE = 0.64;
+const TIP_COLUMNS = 27;
+
+for (let column = 0; column < TIP_COLUMNS; column += 1) {
+  const upper = TIP.row + (column - TIP.column) * UPPER_SLOPE;
+  const lower = TIP.row + (column - TIP.column) * LOWER_SLOPE;
+  for (let row = 0; row < 18; row += 1) {
+    const inside = column >= TIP.column && row >= Math.floor(upper) && row <= lower;
+    if (!inside) cells[row][column] = 0;
+    // New cells vary the way the render's own do, but the same on every run.
+    else if (cells[row][column] < FLOOR) {
+      cells[row][column] = peak * (0.5 + (((column * 7 + row * 13) % 10) / 10) * 0.4);
+    }
+  }
+}
 
 /* The render has dust floating around the mark; a cell on its own is dust. */
 const neighbours = (row, column) => {

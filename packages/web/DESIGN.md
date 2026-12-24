@@ -103,9 +103,10 @@ around them — nothing that moves is ever behind a field.
 - **`settled`** starts from the finished emblem. The password change and the single
   sign-on landing use it, so the introduction is seen once and not on every step.
 
-The two layers are separate canvases because they cost different amounts. The
-indicators redraw 24 times a second; the emblem, some 2,700 digits, only while it
-moves. Positions are functions of the clock (`sign-in-scene.ts`), so a slow remote
+The two move in different ways because they cost different amounts. The indicators
+(`IndicatorField`) are elements that only ever slide and fade, so the browser moves
+finished layers and paints nothing. The emblem, some 2,700 digits, is a canvas that is
+redrawn only while it changes, and only over its own area once it stands. Positions are functions of the clock (`sign-in-scene.ts`), so a slow remote
 desktop drops frames but shows the same picture at the same time.
 
 Regenerating the digits: [`design/brand/README.md`](../../design/brand/README.md).
