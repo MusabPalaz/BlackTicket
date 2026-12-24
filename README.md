@@ -1,5 +1,8 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="Black Ticket" width="720">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/banner.png">
+    <img src=".github/assets/banner.gif" alt="Black Ticket" width="830">
+  </picture>
 </p>
 
 # Black Ticket

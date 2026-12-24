@@ -10,6 +10,7 @@ the master renders here.
 | `logo-full.master.png` | The full lock-up (mark + wordmark) — 2508×2508, 1.3 MB. Never shipped. |
 | `build-assets.sh` | The ffmpeg script that produces the images from the masters. |
 | `build-emblem.mjs` | Reads the emblem out of the lock-up as a grid of digits for the sign-in screen. |
+| `banner/` | The page that draws the animated README banner from the sign-in screen's own code. |
 
 ## Rebuilding
 
@@ -33,7 +34,19 @@ size, takes the colour of the theme, and every digit can move on its own.
 
 ## Repository images
 
-`.github/assets/banner.png` (1280×520, the README header) and
+`.github/assets/banner.gif` (1250×612, about 3 MB) is the README header: the sign-in
+screen's animation with the wordmark, as a loop of 17 seconds. After a change to the
+sign-in animation or its examples, draw it again:
+
+```bash
+npx vite design/brand/banner --open   # then save the file it offers
+```
+
+It starts on the finished emblem, which is what shows where a GIF does not play. The
+picture is drawn by the browser with its own fonts; the current one is from Safari on a Mac.
+
+`.github/assets/banner.png` (1280×520, shown instead of the animation to readers who
+asked their system for less motion) and
 `.github/assets/social-preview.png` (1280×640, for GitHub's *Settings → Social
 preview*) are cut from `logo-full.master.png`. The artwork is a dotted texture, so
 shrinking it averages the dots with the black between them and it turns grey;
