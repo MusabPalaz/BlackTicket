@@ -1,8 +1,8 @@
 # Black Ticket — SOC Ticket & Case Management Platform
 
 > **Product name:** Black Ticket (`black-ticket`, npm scope: `@black-ticket/*`)
-> **Document status:** v2.6 — Phase 8 complete — Phases 0-5, Phase 5.5, Phase 6 (SSO + SCIM) and Phase 7 (outbound e-mail, SMTP + Graph) complete; Phase 8 (hardening) next
-> **Date:** 2026-08-26
+> **Document status:** v2.7 — Phases 0–8 complete, and the additions for v1.2.0 after them
+> **Date:** 2026-12-24
 > **Goal:** A cyber security case management system with TheHive-like simplicity, running on a local network, plus a user/system management (CMS) panel.
 
 ---
@@ -44,8 +44,8 @@ A single web application:
 |---|---|---|---|
 | D1 | Technology stack | **TypeScript full-stack** — NestJS + React (Vite) | One language, a shared types package |
 | D2 | Authentication | **Local accounts** (default), managed from the CMS | The auth layer is pluggable; OIDC/SSO was added in Phase 6 as an **optional feature** — see D10 |
-| D3 | Deployment | **For now, development on this machine only** | Docker/production decision in Phase 8 |
-| D4 | Correlation | **Observable/IOC-based matching** | Text similarity and alert merge out of scope |
+| D3 | Deployment | **Docker Compose on one Linux server** in the organisation's network | Decided in Phase 8; releases are built by CI from a tag, as a bundle that installs without internet access |
+| D4 | Correlation | **Observable/IOC-based matching** | Text similarity out of scope |
 | D5 | Data entry | **Manual form + REST API/webhook ingest** | E-mail and CSV import out of scope |
 | D6 | Roles | **Admin / SOC Lead / Analyst / Read-only** + user lifecycle | Team-based data isolation and dynamic custom fields out of scope |
 | D7 | Case features | Tasks + timeline/audit, Observable/IOC, MITRE ATT&CK + severity/TLP + SLA | File attachments and PDF reports out of scope |
@@ -55,6 +55,7 @@ A single web application:
 | D11 | User provisioning | **JIT + SCIM 2.0** | JIT creates the account at first sign-in; SCIM closes the accounts of people who leave automatically. SCIM authentication uses the existing ApiKey infrastructure (`scim:manage` scope) |
 | D12 | Local sign-in while SSO is on | **Break-glass** only (`isRecoveryAccount`) | There must still be a way in during an IdP outage. So `isRecoveryAccount` keeps a local password + TOTP |
 | D13 | Outbound e-mail | A mail account in the customer's own domain; **SMTP and Microsoft Graph** | The application has no mail server of its own. M365 keeps SMTP AUTH off by default; those tenants choose Graph. Both transports use the same queue and worker |
+| D14 | Shift channel | **A Microsoft Teams channel**, posted to through a workflow address | No app registration and no tenant-wide permission; the address can only post to that one channel |
 
 ### 2.1 Deliberately Out of Scope (v1)
 These features **will not be built**, but the data model and architecture are designed not to prevent them:
@@ -63,7 +64,7 @@ These features **will not be built**, but the data model and architecture are de
 - Opening tickets by e-mail (IMAP)
 - Team-based data isolation (multi-tenancy)
 - Dynamic custom field definitions
-- Threat intel enrichment (VirusTotal, MISP, AbuseIPDB)
+- Threat intel enrichment (VirusTotal, MISP, AbuseIPDB): the server asks no outside service. An analyst can open one from an indicator as a link (`IOC Lookups`)
 - "Similar case" suggestions based on text similarity
 
 ---
@@ -79,7 +80,7 @@ These features **will not be built**, but the data model and architecture are de
                     │   - Alert queue                      │
                     │   - Admin/CMS console                │
                     └──────────────┬───────────────────────┘
-                                   │ HTTPS  (REST + WebSocket)
+                                   │ HTTPS  (REST)
                     ┌──────────────▼───────────────────────┐
    SIEM/EDR ───────▶│   API Server (NestJS)                │
    (API key)        │   ┌────────────────────────────────┐ │
@@ -111,57 +112,67 @@ These features **will not be built**, but the data model and architecture are de
 **NO Redis (v1)** — For 800 users on one server, Redis is extra operational overhead. Instead:
 - Session/token → stateless JWT + a refresh token table in the DB
 - Rate limiting → in-memory + DB fallback
-- Background jobs (SLA checks, bulk correlation) → a simple queue based on PostgreSQL `SKIP LOCKED`
-
-> When moving to horizontal scaling, this will move to Redis + BullMQ; for that reason the job layer is abstracted behind a `JobQueue` interface.
+- Background jobs → scheduled tasks inside the API (SLA sweep, hold reminders, retention), and queues in PostgreSQL read with `SKIP LOCKED` for what goes out (e-mail, Teams), so several API instances can share them
+- Screens stay current by asking again every 30–60 seconds; there is no WebSocket layer
 
 **Prisma ORM** — Type-safe queries, migration management, and a raw SQL escape hatch where needed (to be used for the correlation query).
 
 ### 3.3 Monorepo Layout
 
 ```
-Local-Ticket System/
+BlackTicket/
 ├─ PLAN.md
 ├─ README.md
 ├─ package.json                 # npm workspaces
 ├─ .env.example
+├─ .github/                     # CI, the release build, the CLA check
+├─ design/brand/                # sources of the logo and the sign-in emblem
+├─ docker/                      # compose stack, update.sh, the customer bundle
 ├─ packages/
-│  ├─ shared/                   # TS types, enums, zod schemas (shared by client+server)
+│  ├─ shared/                   # enums, types and rules used by client and server
 │  │  ├─ src/enums.ts           # Severity, TLP, CaseStatus, Role, ObservableType
-│  │  ├─ src/dto/               # Request/Response types
+│  │  ├─ src/observables.ts     # normalisation and reading indicators from text
 │  │  └─ src/permissions.ts     # RBAC matrix — single source
 │  ├─ api/                      # NestJS
 │  │  ├─ prisma/schema.prisma
 │  │  ├─ prisma/migrations/
 │  │  ├─ prisma/seed.ts
+│  │  ├─ scripts/               # end-to-end suites, load test, backup, maintenance
 │  │  └─ src/
 │  │     ├─ main.ts
 │  │     ├─ app.module.ts
 │  │     ├─ common/             # guards, interceptors, filters, decorators
 │  │     ├─ modules/
-│  │     │  ├─ auth/
+│  │     │  ├─ auth/            # sign-in, 2FA, SSO
 │  │     │  ├─ users/
-│  │     │  ├─ cases/
+│  │     │  ├─ scim/            # directory sync
+│  │     │  ├─ cases/           # cases, notes, handover, playbooks, attack map
 │  │     │  ├─ tasks/
-│  │     │  ├─ observables/
-│  │     │  ├─ correlation/
+│  │     │  ├─ observables/     # indicators, correlation, radar, whitelist
 │  │     │  ├─ alerts/          # ingest + alert queue
+│  │     │  ├─ apikeys/
 │  │     │  ├─ audit/
 │  │     │  ├─ sla/
+│  │     │  ├─ metrics/         # dashboard widgets
 │  │     │  ├─ notifications/   # in-app notifications
+│  │     │  ├─ mail/            # outbound e-mail and its queue
+│  │     │  ├─ teams/           # Microsoft Teams channel and its queue
+│  │     │  ├─ catalog/ health/ settings/
 │  │     │  └─ admin/           # CMS endpoints
-│  │     └─ jobs/               # scheduler + worker
+│  │     └─ prisma/             # database client
 │  └─ web/                      # React + Vite
 │     └─ src/
 │        ├─ app/                # router, layout, providers
-│        ├─ features/           # cases, alerts, observables, admin, auth
-│        ├─ components/ui/      # design system
+│        ├─ features/           # dashboard, cases, alerts, observables, handover, admin, auth
+│        ├─ components/         # design system and brand
 │        ├─ lib/                # api client, hooks, auth store
 │        └─ styles/
 └─ docs/
-   ├─ api.md
-   ├─ deployment.md
-   └─ adr/                      # architecture decision records
+   ├─ analyst-guide.md
+   ├─ admin-guide.md
+   ├─ security-assessment.md
+   ├─ L1-Analyst-Runbook.pdf
+   └─ runbook/                  # what the PDF is made from
 ```
 
 ---
@@ -182,7 +193,7 @@ Local-Ticket System/
 | role | enum | ADMIN / SOC_LEAD / ANALYST / READ_ONLY |
 | status | enum | ACTIVE / DISABLED / LOCKED / PENDING_ACTIVATION |
 | mustChangePassword | bool | first sign-in / after an admin reset |
-| totpSecret | text? | 2FA (optional; an admin can make it mandatory) |
+| totpSecret | text? | 2FA, which each user turns on for themselves; stored encrypted |
 | totpEnabled | bool | |
 | failedLoginCount | int | brute-force protection |
 | lockedUntil | timestamptz? | |
@@ -195,7 +206,7 @@ Local-Ticket System/
 | Field | Type | Note |
 |---|---|---|
 | id | uuid PK | |
-| number | int (sequence) | human-readable: `CASE-2026-000123` |
+| number | int (sequence) | human-readable: `BT-2026-000123` |
 | title | text | |
 | description | text (markdown) | |
 | status | enum | NEW / IN_PROGRESS / PENDING / RESOLVED / CLOSED |
@@ -212,6 +223,7 @@ Local-Ticket System/
 | firstResponseAt | timestamptz? | SLA metric |
 | resolvedAt / closedAt | timestamptz? | |
 | slaDueAt / slaBreached | | computed fields |
+| holdReason / holdUntil | text? / timestamptz? | why a PENDING case is waiting and when to remind somebody; cleared when work resumes |
 | summary | text? | closing summary (required when closing) |
 | tags | text[] | GIN index |
 | createdAt / updatedAt / deletedAt | | |
@@ -221,6 +233,9 @@ Local-Ticket System/
 
 **`TaskLog`** — the analyst's work log (the equivalent of TheHive's "task log")
 `id, taskId, authorId, body (markdown), createdAt`
+
+**`CaseNote`** — a note on the case itself, append-only; `@username` in it notifies that person
+`id, caseId, authorId, body, createdAt`
 
 **`Observable`** — a normalised observable (**a single global record**)
 
@@ -241,7 +256,7 @@ Local-Ticket System/
 `id, sourceCaseId, targetCaseId, linkType (CORRELATED/DUPLICATE/RELATED/PARENT/CHILD), reason (text), observableId? (the one that triggered the correlation), createdById?, isAutomatic (bool), createdAt`
 
 **`Alert`** — an ingested raw alert (not yet a case)
-`id, externalId, source, title, description, severity, rawPayload (JSONB), observables (JSONB), status (NEW/TRIAGED/IMPORTED/IGNORED), caseId?, apiKeyId, receivedAt` — `UNIQUE(source, externalId)` → idempotency
+`id, externalId, source, title, description, severity, rawPayload (JSONB), observables (JSONB), indicatorText (what the queue's search reads), mitre (text[]), status (NEW/TRIAGED/IMPORTED/IGNORED), caseId?, apiKeyId, occurredAt, receivedAt` — `UNIQUE(source, externalId)` → idempotency
 
 **`MitreTechnique`** (seeded) and **`CaseMitre`** (n:n)
 `techniqueId (T1566.001), name, tactic, url` / `caseId, techniqueId, addedById`
@@ -254,7 +269,9 @@ Local-Ticket System/
 **`ApiKey`** — for ingest
 `id, name, keyHash (SHA-256), prefix, scopes (text[]), createdById, lastUsedAt, expiresAt?, revokedAt?`
 
-Also: **`RefreshToken`**, **`Notification`**, **`SlaPolicy`**, **`Category`**, **`SystemSetting`**, **`CorrelationWhitelist`**, **`JobQueue`**.
+Also: **`RefreshToken`**, **`SignInSource`**, **`PasswordHistory`**, **`SsoLoginAttempt`**, **`Notification`**, **`OutboundEmail`**, **`Job`**, **`SlaPolicy`**, **`Category`**, **`Tag`**, **`TaskTemplate`**, **`SystemSetting`**, **`CorrelationWhitelist`**.
+
+> The tables above show the main fields. `packages/api/prisma/schema.prisma` is the authority.
 
 ### 4.2 Critical Indexes
 
@@ -324,7 +341,7 @@ The analyst adds an observable to a case
         │
         ▼
 6) NOTIFY
-   - The "Related Cases (3)" panel on the case page updates live (WebSocket)
+   - The "Related cases" tab on the case page shows the new link
    - In-app notification to the case owner and the assignee
 ```
 
@@ -338,9 +355,9 @@ The analyst adds an observable to a case
 The `Related Cases` panel on the case detail page:
 
 ```
-CASE-2026-000087  "Phishing — invoice.doc"      Closed / True Positive
+BT-2026-000087    "Phishing — invoice.doc"      Closed / True Positive
   └ shared: 185.220.101.4 (IP), a3f1...9c (SHA256)
-CASE-2026-000112  "Suspicious login — EU"       In Progress
+BT-2026-000112    "Suspicious login — EU"       In Progress
   └ shared: 185.220.101.4 (IP)
 ```
 
@@ -360,6 +377,8 @@ Single source: `packages/shared/src/permissions.ts`. Both the backend guard and 
 | Close a case | ✅ | ✅ | ⚠️ own case | ❌ |
 | Delete a case (soft) | ✅ | ❌ | ❌ | ❌ |
 | Add / complete tasks | ✅ | ✅ | ✅ | ❌ |
+| Add a note to any case | ✅ | ✅ | ✅ | ❌ |
+| View the handover page | ✅ | ✅ | ✅ | ✅ |
 | Add observables / flag IOCs | ✅ | ✅ | ✅ | ❌ |
 | Create / remove case links | ✅ | ✅ | ✅ | ❌ |
 | View the alert queue | ✅ | ✅ | ✅ | ✅ |
@@ -381,6 +400,8 @@ Single source: `packages/shared/src/permissions.ts`. Both the backend guard and 
 
 Base: `/api/v1` · Auth: `Authorization: Bearer <access_token>` · Ingest: `X-Api-Key: <key>`
 
+The main endpoints; a development server lists all of them at `/api/docs`.
+
 ### Auth
 ```
 POST   /auth/login                  { username, password, totpCode? }
@@ -389,6 +410,7 @@ POST   /auth/logout
 GET    /auth/me
 POST   /auth/change-password
 POST   /auth/totp/setup | /enable | /disable
+GET    /auth/sso/status | /start | /callback      POST /auth/sso/exchange
 ```
 
 ### Cases
@@ -397,7 +419,13 @@ GET    /cases                       ?status&severity&assignee&category&tag&q&fro
 POST   /cases
 GET    /cases/:id
 PATCH  /cases/:id
+GET    /cases/summary               counters for the list and the dashboard
+GET    /cases/handover              open work and the last note on each case
 POST   /cases/:id/assign            { userId }
+POST   /cases/:id/status            { status, holdReason?, holdUntil? } → a reason is required for PENDING
+GET    /cases/:id/notes
+POST   /cases/:id/notes             { body } → permanent; @username notifies
+POST   /cases/:id/playbooks         apply a playbook by hand
 POST   /cases/:id/close             { resolution, summary }
 POST   /cases/:id/reopen
 DELETE /cases/:id                   (soft, ADMIN)
@@ -432,14 +460,14 @@ GET    /lookup-providers            enabled lookup services and the organisation
 ### MITRE
 ```
 GET    /mitre/techniques            ?q= (autocomplete)
-POST   /cases/:id/mitre             { techniqueIds: [] }
-DELETE /cases/:id/mitre/:techniqueId
+POST   /cases/:id/mitre             { techniqueIds: [] } → replaces the list
 ```
 
 ### Alerts / Ingest
 ```
 POST   /ingest/alerts               with X-Api-Key, idempotent (source + externalId)
-GET    /alerts                      ?status&source
+GET    /alerts                      ?status&source&q&from&page&size → with what is already known about the indicators; q finds indicators too, defanged ones included
+GET    /alerts/:id                  one alert with its raw payload
 POST   /alerts/:id/import           → creates a new case, carries the observables across
 POST   /alerts/:id/merge            { caseId } → adds to an existing case
 POST   /alerts/:id/ignore           { reason? } → IGNORED (SOC lead / admin)
@@ -455,8 +483,8 @@ PATCH  /admin/users/:id
 POST   /admin/users/:id/disable | /enable | /reset-password | /force-logout | /reset-2fa
 GET    /admin/audit                 ?actor&entity&action&from&to
 GET/POST/DELETE /admin/api-keys
-GET/PATCH       /admin/settings
-GET/POST/PATCH  /admin/categories
+GET/PATCH       /admin/sla-policies | /admin/sla-monitoring
+GET/POST        /admin/categories
 GET/POST/DELETE /admin/whitelist    correlation whitelist
 GET/PUT         /admin/lookup-providers  outside lookup services and their address templates
 GET    /admin/settings/identity-domain          corporate domain policy
@@ -465,11 +493,16 @@ POST   /admin/settings/identity-domain/domains          add an additional domain
 DELETE /admin/settings/identity-domain/domains/:domain  remove an additional domain (refused while locked)
 POST   /admin/settings/identity-domain/lock     lock (confirmed by typing the domain again)
 POST   /admin/settings/identity-domain/unlock   unlock (password + reason, audited)
-GET    /admin/stats                 system health
+GET/PUT /admin/settings/auth-policy              single sign-on
+GET/PUT /admin/settings/mail                     outbound e-mail, + /test-connection | /test-send | /log
+GET/PUT /admin/settings/teams                    Teams channel, + /test; the address is never returned
+GET/PUT /admin/settings/retention                data retention
+GET/POST/DELETE /admin/task-templates            playbooks
+GET    /admin/system/health                      system health
 ```
 
-### Realtime (WebSocket `/ws`)
-`case.created` · `case.updated` · `case.assigned` · `correlation.found` · `alert.received` · `notification.new`
+### Directory sync (SCIM 2.0)
+`/scim/v2/Users`, with an API key made for it
 
 ---
 
@@ -477,7 +510,7 @@ GET    /admin/stats                 system health
 
 ```http
 POST /api/v1/ingest/alerts
-X-Api-Key: skd_live_a1b2c3...
+X-Api-Key: bt_ingest_a1b2c3...
 Content-Type: application/json
 
 {
@@ -502,8 +535,7 @@ Content-Type: application/json
 - `UNIQUE(source, externalId)` → if the same alert is sent twice, `200 + { duplicate: true }`, no new record is created
 - Body limit 512 KB, observable limit 200/alert
 - Rate limit per API key: 100 requests/min (configurable)
-- Validation error → `422` + a per-field error list
-- Every ingest is written to the audit log
+- Validation error → `400` + a list of what is wrong
 
 ---
 
@@ -516,12 +548,12 @@ The application a security team uses cannot itself be the weak link.
 | Password storage | **Argon2id** (m=64MB, t=3, p=4) |
 | Password policy | at least 12 characters, weak-password check (zxcvbn), the last 5 passwords cannot be reused |
 | Session | Access JWT (15 min) + refresh token (7 days, hashed in the DB, rotating, reuse detection) |
-| 2FA | TOTP (RFC 6238), can be made mandatory for the admin role, single-use recovery codes |
+| 2FA | TOTP (RFC 6238), turned on by each user, single-use recovery codes. With SSO it is the identity provider's job |
 | Brute force | 15-minute lock after 5 wrong attempts + per-IP rate limit + audit entry |
 | Authorisation | Backend guard on every endpoint; ownership checks in the service layer |
 | Input | `class-validator` + `zod` — whitelist mode, unknown fields are refused |
 | SQL injection | Prisma parameterised queries; `$1` binding mandatory in raw SQL |
-| XSS | React default escaping + **DOMPurify** for markdown rendering; `dangerouslySetInnerHTML` forbidden |
+| XSS | React default escaping; text is shown as text, not rendered as Markdown; `dangerouslySetInnerHTML` forbidden |
 | CSRF | Bearer tokens (no cookies) → no CSRF surface |
 | Headers | Helmet: CSP (`default-src 'self'`), HSTS, X-Frame-Options DENY, nosniff |
 | CORS | Configured origins only |
@@ -541,34 +573,43 @@ The application a security team uses cannot itself be the weak link.
 ```
 /login                          Sign-in (+ TOTP step)
 /                               Dashboard — open cases, SLA risk, my cases, recent alerts
-/cases                          Case list — filter bar, saved views, virtual scrolling
+/cases                          Case list — filter bar, pages
 /cases/new                      New case form
 /cases/:id                      Case workspace
    ├─ Overview                  description, severity/TLP/PAP, MITRE, tags, SLA counter
+   ├─ Notes                     notes on the case, @mentions
    ├─ Tasks                     task list + each task's work log
    ├─ Observables               table, IOC toggle, bulk add (paste → automatic parse)
-   ├─ Related Cases             correlation panel
+   ├─ Related cases             correlation panel
+   ├─ Attack Map                the campaign on the kill chain, likely next techniques
    └─ Timeline                  chronological stream of all activity (derived from the audit log)
-/alerts                         Alert queue — triage screen, import/merge/ignore/restore
+/alerts                         Alert queue — what is known about each indicator, import/merge/ignore/restore
 /observables                    Global IOC search
+/handover                       Shift handover — open work, holds and the last note on each case
 /admin/users                    User management (search, filters, bulk operations)
-/admin/users/:id                User detail — role, status, sessions, activity
-/admin/api-keys                 API key management
+/admin/users/import             Accounts from a CSV file
+/admin/playbooks                Playbooks
 /admin/audit                    Audit records
-/admin/settings                 SLA policies, categories, whitelist, system settings
+/admin/settings                 SLA policies and monitoring, categories
+/admin/whitelist                Correlation whitelist
+/admin/lookups                  Outside services an indicator can be looked up with
+/admin/domain                   Organisation domain, outbound e-mail, Teams channel
+/admin/sso                      Single sign-on and role mapping
+/admin/system                   System health and clean-up
+/admin/api-keys                 API key management
 /profile                        Own profile, password, 2FA
 ```
 
 ### 10.2 UX Principles (the simplicity goal)
 - **The 3-click rule:** opening a new case is 1 click; adding an observable is paste + Enter.
-- **Keyboard first:** `c` new case, `/` search, `a` assign, `Esc` close. The analyst will use them hundreds of times a day.
+- **Keyboard first:** `c` new case, `/` search, `g` then a letter to change page, `?` for the list, `Esc` close. The analyst will use them hundreds of times a day.
 - **Bulk paste parser:** the analyst pastes a block of text; the system picks out the IPs/hashes/domains in it and guesses their types.
 - **Consistent colour coding:** severity and TLP colours follow the standards (TLP:RED red, AMBER orange...).
 - **No empty screens:** every list screen tells you "what to do next".
 - **Dark mode by default** — SOC screens are usually dark.
 
 ### 10.3 Technical
-`React 18` + `TypeScript` + `Vite` · `TanStack Query` (server state) + `Zustand` (UI state) · `React Router` · `Tailwind CSS` + `shadcn/ui` · `react-hook-form` + `zod` · `TanStack Table` (virtual scrolling) · `Recharts` (dashboard)
+`React 19` + `TypeScript` + `Vite` · `TanStack Query` (server state) + `Zustand` (UI state) · `React Router` · `Tailwind CSS` with the project's own components (`packages/web/DESIGN.md`) · `Recharts` (dashboard)
 
 ---
 
@@ -805,7 +846,7 @@ The installing organisation provides a mail account in its own domain; the appli
 - [x] `fromAddress` must be inside the organisation domain
 - [x] An **Outbound mail** status card on the Organisation domain page + configuration and a test send
 - [x] Templates are **operational**: case assigned, SLA breached, alert queue backed up, test
-  - The "you were mentioned on a case" template from the plan was not written: the application has no mention feature, and a non-existent event cannot have a template
+  - The "you were mentioned on a case" template from the plan was not written: the application had no mention feature then, and a non-existent event cannot have a template. Mentions came with v1.2.0, and the e-mail with them (below)
 - **Outcome:** The events the application itself produces reach the user
 
 > **Phase 7 decisions**
@@ -916,6 +957,22 @@ The installing organisation provides a mail account in its own domain; the appli
 > - **Archiving is a separate, privileged operation.** `scripts/maintenance/audit-archive.ps1` first exports to JSONL, verifies the row count, then switches the rule off, deletes and switches it back on inside a single transaction, and finally writes what it did into the trail itself. Its default is a dry run; nothing is deleted without `-Confirm`.
 > - **Tried end to end**, without touching live data: backup → restore into a separate database → archive + delete (`DELETE 1292`) → confirmed the rule was switched back on (the next `DELETE` is `DELETE 0` again) → 152 rows + 1 maintenance entry = 153. The `-Database` parameter was added to the script for exactly this rehearsal.
 
+### v1.2.0 — After Phase 8 ✅ *complete*
+- [x] **Alert context:** the queue says for each indicator whether it was seen before, on which case and how that ended; its search also finds indicators
+- [x] **Case notes** with `@username` mentions, which notify in the application and by e-mail
+- [x] **Cases on hold** need a reason and can carry a reminder
+- [x] **Handover page** for the change of shift
+- [x] **Microsoft Teams channel** for new high and critical cases, SLA breaches, a full queue and due reminders
+- [x] Case search also finds a case by its number
+- [x] A new sign-in screen, and the L1 runbook rewritten for this version
+- [x] CI on every change, and the customer bundle built, installed and updated by CI from a tag
+
+> **Decisions**
+> - **Notes are permanent**, like the answers on tasks. What was known at the time is part of the record; a correction is another note.
+> - **An analyst can write a note on any case**, not only their own: knowing something about a colleague's case is the reason to write one.
+> - **A Teams workflow address instead of an app registration.** Posting to one channel should not need a permission that reaches the whole tenant. The price is that the address works like a password, so it is stored encrypted and never shown again.
+> - **A TLP:RED case leaves the application as a number only**, by e-mail as well as in Teams.
+
 ### Phase 9+ — Optional Extensions
 SAML 2.0 · File attachments · PDF reports · Threat intel enrichment (MISP/VirusTotal) · Dynamic custom fields · Case templates · Team-based isolation · Tickets by e-mail · Similar case suggestions
 
@@ -923,29 +980,28 @@ SAML 2.0 · File attachments · PDF reports · Threat intel enrichment (MISP/Vir
 
 ## 12. Quality and Test Strategy
 
-| Layer | Tool | Coverage target |
+| Layer | Tool | What it covers |
 |---|---|---|
-| Unit | Vitest | Normalisation, correlation, status machine, RBAC → **90%+** |
-| Integration | Vitest + a separate test database | Services + real PostgreSQL |
-| API (e2e) | Supertest | For every endpoint: happy path + unauthorised access + validation error |
-| Frontend | Vitest + Testing Library | Critical flows (sign-in, create case, add observable) |
-| E2E | Playwright | 5–6 main scenarios |
-| Load | k6 | 800 users / 80 concurrent |
+| Unit | Vitest | Normalisation, status rules, RBAC, search, mentions, sign-in limits, mail and Teams messages |
+| API (e2e) | `packages/api/scripts/phase*-e2e.ts` | The running API on a real PostgreSQL: main flows, unauthorised access, validation errors |
+| Deployment | CI | Both images built and started with `docker/compose.yml`, backup and restore, an update from the previous version |
+| Load | k6 | 800 users; results under Phase 8 |
 
-**Mandatory rules:**
-- An **unauthorised-role test** is written for every `POST/PATCH/DELETE` endpoint — in a security application this is not negotiable.
-- Normalisation functions are also verified with property-based tests.
-- CI: lint → typecheck → test → build. No merge while red.
+There are no automated browser tests; the screens are checked by hand.
+
+**Rules:**
+- A new `POST/PATCH/DELETE` endpoint comes with a check that a role without the permission is refused.
+- CI has to pass before a pull request can be merged: lint, types, tests, build, dependency advisories, end-to-end suites, images.
 
 ---
 
 ## 13. Operations
 
-- **Backups:** daily `pg_dump` + a weekly full backup, 30-day retention; **the restore is tested monthly** (an untested backup is not a backup).
-- **Logging:** structured JSON logs, request-id correlation, 90-day retention.
-- **Monitoring:** `/health` (liveness) + `/health/ready` (DB check) + `/metrics` (Prometheus format, optional).
-- **Migrations:** Prisma migrations only; manual SQL in production is forbidden. Every migration has a rollback plan.
-- **Data retention:** closed cases stay in the active table for 2 years, then move to an archive table. Audit log 3 years (adjusted to compliance requirements).
+- **Backups:** daily `pg_dump`, 30-day retention; **the restore is tested monthly** (an untested backup is not a backup).
+- **Logging:** structured JSON logs with a request id, on the container's output; how long they are kept is up to the server.
+- **Monitoring:** `/health` (liveness) + `/health/ready` (DB check).
+- **Migrations:** Prisma migrations only; manual SQL in production is forbidden. The way back from a migration is the backup taken before it.
+- **Data retention:** a setting, see Phase 8. Cases and the audit trail are kept until the organisation decides otherwise.
 - **Sizing suggestion:** 4 vCPU / 8 GB RAM / 100 GB SSD to start, for a single server.
 
 ---

@@ -23,10 +23,20 @@ comes into play.
 | Docker Compose | v2 (`docker compose`, no hyphen) |
 | Server | Linux, static IP, internal DNS record |
 | Certificate | From the organisation's own CA, for `PUBLIC_HOST` |
+| Outgoing traffic | None by default; see below |
 
 Docker Engine and Compose are open source and free (Apache 2.0). **Docker
 Desktop** is the paid product; it is a Mac/Windows developer tool and is not used
 on a server.
+
+The server needs to reach something outside only for a feature that is turned on:
+
+| Feature | Host |
+|---|---|
+| Single sign-on | The identity provider |
+| E-mail over SMTP | Your mail server |
+| E-mail over Microsoft Graph | `login.microsoftonline.com` and `graph.microsoft.com`, port 443 |
+| Microsoft Teams channel | The host in the workflow address, port 443 |
 
 ---
 
@@ -57,11 +67,11 @@ can add to the audit trail but not change, delete or truncate it.
 
 > ### TOTP_ENCRYPTION_KEY cannot be recovered
 >
-> This key decrypts every user's two-factor seed, the SSO client secret and the
-> outbound mail password. Those are stored **encrypted** in the database; the
-> key is not. A restore without the key gives a system where everyone's
-> two-factor is broken, SSO cannot authenticate and mail cannot send, with no
-> way to recover any of it.
+> This key decrypts every user's two-factor seed, the SSO client secret, the
+> outbound mail password and the Teams workflow address. Those are stored
+> **encrypted** in the database; the key is not. A restore without the key gives a
+> system where everyone's two-factor is broken, SSO cannot authenticate and
+> neither mail nor Teams messages can be sent, with no way to recover any of it.
 >
 > **Do not store it next to the backups.** One stolen folder must not yield both
 > the data and the key.

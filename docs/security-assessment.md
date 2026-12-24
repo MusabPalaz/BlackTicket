@@ -103,6 +103,20 @@ SELECT u."username", u."lastLoginAt", d."createdAt" AS "disabledAt"
  WHERE u."status" = 'ACTIVE' AND u."deletedAt" IS NULL;
 ```
 
+### Added since the third review · 2026-12-24
+
+Case notes, reasons for cases on hold, the handover page and the Teams channel are
+newer than the reviews above. They were written with the same rules and are covered by
+tests, but no separate review has looked at them. What matters for security:
+
+- **The Teams channel is a second way out for case data**, off until an administrator
+  turns it on. Only addresses served by Microsoft are accepted, redirects are not
+  followed, and a TLP:RED case is named by its number alone. Titles are sent as plain
+  text, so an alert cannot plant a link in the message.
+- **The workflow address works like a password.** It is stored encrypted, never sent
+  back to the screen, and kept out of the audit trail and error messages.
+- **Case notes** can be added but not changed or deleted.
+
 ---
 
 ## Results by chapter
@@ -118,7 +132,7 @@ SELECT u."username", u."lastLoginAt", d."createdAt" AS "disabledAt"
 | V7 | Error handling and logging | ✅ | Completed with F-2 |
 | V8 | Data protection | ✅ | See below |
 | V9 | Communication security | ✅ | TLS + HSTS in the deployment |
-| V10 | Malicious code | ✅ | No open dependency advisories on 2026-12-22, below |
+| V10 | Malicious code | ✅ | No open dependency advisories on 2026-12-24, below |
 | V11 | Business logic | ✅ | Rate limits, assignment and status rules |
 | V12 | Files and resources | — | No file upload (deliberately out of scope) |
 | V13 | API and web services | ✅ | See below |
@@ -145,15 +159,15 @@ expires.
 ### V5 — Validation and encoding
 A global `ValidationPipe` with `whitelist` + `forbidNonWhitelisted`: a field outside
 the contract is not silently dropped, the request is refused — mass assignment is
-closed. Prisma produces parameterised queries; the two raw SQL statements
-(`mail.worker`, `relatedCount`) use tagged templates, so they are parameterised too.
+closed. Prisma produces parameterised queries; the few raw SQL statements use tagged
+templates, so they are parameterised too.
 There is **no** `dangerouslySetInnerHTML` anywhere in the interface. CSP
 `script-src 'self'`, set by helmet on API responses and by Caddy on the
 application page itself.
 
 ### V8 — Data protection
-Encrypted secrets: TOTP seeds, the OIDC client secret, the mail password. The key is
-in the environment, not in the database. **Logs are redacted**: the `authorization`,
+Encrypted secrets: TOTP seeds, the OIDC client secret, the mail password and the Teams
+workflow address. The key is in the environment, not in the database. **Logs are redacted**: the `authorization`,
 `x-api-key`, `cookie`, `password`, `currentPassword`, `newPassword`, `totpCode` and
 `refreshToken` fields never reach the log. The SSO handoff code appears in the URL,
 but it is **single-use and valid for 60 seconds**; once consumed it is worthless, and
@@ -184,7 +198,8 @@ it is there.
 ## Dependency advisories (V10)
 
 `npm audit` reported 23 on 2026-12-22, two of them critical (cross-spawn, vite),
-and reports none after the update, development tools included.
+and reports none after the update, development tools included. One more appeared on
+2026-12-24, for es-toolkit, which the charts bring in; it was updated the same day.
 
 Three fixes are pinned under `overrides` in the root `package.json`, because the
 package that brings the dependency in still asks for the affected version:

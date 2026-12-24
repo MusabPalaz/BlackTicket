@@ -20,10 +20,20 @@ browser ──https──▶ proxy (Caddy)  ──/api/*──▶ api ──▶ 
 | Docker Compose | v2 (`docker compose`, no hyphen) |
 | Network | A static IP and an internal DNS record |
 | Certificate | From your organisation's own CA, for the `PUBLIC_HOST` below |
+| Outgoing traffic | Only for the features you turn on; see below |
 | Disk | 20 GB to start; the database grows over time |
 
 Docker Engine and Compose are open source and free. Installation:
 <https://docs.docker.com/engine/install/>
+
+If your firewall filters outgoing traffic, allow what you are going to use:
+
+| Feature | Host |
+|---|---|
+| Single sign-on | Your identity provider |
+| E-mail over SMTP | Your mail server |
+| E-mail over Microsoft Graph | `login.microsoftonline.com` and `graph.microsoft.com`, port 443 |
+| Microsoft Teams channel | The host in the workflow address, port 443 |
 
 ---
 
@@ -68,12 +78,12 @@ openssl rand -hex 32
 > ## ⚠ TOTP_ENCRYPTION_KEY cannot be recovered if lost
 >
 > This key decrypts every user's two-factor seed, the single sign-on client
-> secret and the outbound mail password. Those are stored **encrypted** in the
-> database; the key is not.
+> secret, the outbound mail password and the Teams workflow address. Those are
+> stored **encrypted** in the database; the key is not.
 >
 > A restore without the key gives you a system where two-factor is broken for
-> everyone, single sign-on does not work and mail cannot be sent, with no way
-> to recover any of it.
+> everyone, single sign-on does not work and neither mail nor Teams messages can
+> be sent, with no way to recover any of it.
 >
 > **Store all five in your organisation's password vault, and never in the same
 > place as the backups.** A single stolen folder must not yield both the data
@@ -261,6 +271,7 @@ not a backup.
 | Error after single sign-on | Does the redirect URI at the identity provider match `PUBLIC_HOST` exactly? |
 | Links in e-mails are wrong | `PUBLIC_HOST` in `.env` is wrong |
 | An empty frame on a dashboard | The application refuses to be embedded in another page, for security — add it **as a link** |
+| No message in the Teams channel | **Organisation Domain** → **Microsoft Teams Channel** shows the last error; can the server reach the host in the workflow address? |
 | Slowness | `docker compose stats`, and `DATABASE_POOL_MAX` in `.env` |
 
 To follow the logs:

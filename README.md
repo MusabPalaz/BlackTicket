@@ -14,6 +14,20 @@ overhead.**
 
 https://github.com/user-attachments/assets/cb5853b2-1b38-4f75-b2b6-90ff9110183b
 
+What an analyst has in one place:
+
+- **An alert queue** fed by the SIEM or EDR, which says for each indicator whether it
+  was seen before and how that case ended.
+- **Cases** with playbook tasks, notes and @mentions, indicators, MITRE ATT&CK
+  techniques, an attack map and a timeline.
+- **Automatic links** between cases that share an indicator.
+- **SLA targets**, cases on hold with a reason and a reminder, and a **handover** page
+  for the change of shift.
+- **Notifications** in the application, by e-mail and in a Microsoft Teams channel.
+
+Around it: roles, two-factor authentication, optional single sign-on (OIDC) and
+directory sync (SCIM), and an audit trail the application itself cannot change.
+
 - Detailed technical plan: [PLAN.md](PLAN.md)
 - Interface design structure: [packages/web/DESIGN.md](packages/web/DESIGN.md)
 
@@ -112,10 +126,11 @@ Installing on a server, updating and backups: **[docker/README.md](docker/README
 ## Backup and restore
 
 > **A database dump on its own is not a restorable backup.** TOTP seeds, the OIDC
-> client secret and the mail password are stored **encrypted** in the database;
-> the key is `TOTP_ENCRYPTION_KEY` in `.env`, and it is not in the dump. A restore
-> without the key gives a system where everyone's two-factor is broken, SSO cannot
-> authenticate and mail cannot send. Keep the key **separate** from the dumps.
+> client secret, the mail password and the Teams workflow address are stored
+> **encrypted** in the database; the key is `TOTP_ENCRYPTION_KEY` in `.env`, and it is
+> not in the dump. A restore without the key gives a system where everyone's
+> two-factor is broken, SSO cannot authenticate and neither mail nor Teams messages
+> can be sent. Keep the key **separate** from the dumps.
 
 ```powershell
 # Back up (dump + a manifest of what it needs; prunes anything older than 30 days)
@@ -200,6 +215,7 @@ it. Details: [design/brand/README.md](design/brand/README.md).
   - [x] Security review ([ASVS L2](docs/security-assessment.md))
   - [x] Deployment ([docker/README.md](docker/README.md))
   - [x] Data retention policy and archiving
+- [x] After phase 8 — Alert context, case notes, reasons and reminders for cases on hold, shift handover, Microsoft Teams channel
 
 ## Contributing
 

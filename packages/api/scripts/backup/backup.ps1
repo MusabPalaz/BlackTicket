@@ -5,11 +5,12 @@
 .DESCRIPTION
   A database dump on its own is NOT a restorable backup of this system.
 
-  Three kinds of secret live in the database encrypted, with the key held in the
+  Four kinds of secret live in the database encrypted, with the key held in the
   environment and never in PostgreSQL: every user's TOTP seed, the OIDC client
-  secret, and the outbound mail password. Restore the database without that key
-  and you get a system where two-factor is broken for everyone, single sign-on
-  cannot authenticate, and mail cannot send — with no way to recover any of it.
+  secret, the outbound mail password, and the Teams workflow address. Restore the
+  database without that key and you get a system where two-factor is broken for
+  everyone, single sign-on cannot authenticate, and neither mail nor Teams
+  messages can be sent — with no way to recover any of it.
 
   So this script does two things: it dumps the database, and it refuses to call
   the result a backup unless the key material has been dealt with too.
@@ -95,11 +96,12 @@ $manifest = Join-Path $OutDir "blackticket-$stamp.manifest.txt"
   ($migrations | ForEach-Object { "  $_" })
   ""
   "REQUIRED TO RESTORE, and NOT contained in the dump:"
-  "  TOTP_ENCRYPTION_KEY  - decrypts every TOTP seed, the OIDC client secret"
-  "                         and the outbound mail password. Lose it and those"
-  "                         are unrecoverable; the accounts and settings survive"
-  "                         but two-factor, SSO and mail all have to be set up"
-  "                         again from scratch."
+  "  TOTP_ENCRYPTION_KEY  - decrypts every TOTP seed, the OIDC client secret,"
+  "                         the outbound mail password and the Teams workflow"
+  "                         address. Lose it and those are unrecoverable; the"
+  "                         accounts and settings survive but two-factor, SSO,"
+  "                         mail and Teams all have to be set up again from"
+  "                         scratch."
   "  JWT_ACCESS_SECRET    - losing these only signs everyone out."
   "  JWT_REFRESH_SECRET"
   ""
