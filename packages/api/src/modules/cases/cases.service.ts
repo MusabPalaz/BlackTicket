@@ -542,6 +542,7 @@ export class CasesService {
         body: `${updated.severity} · ${updated.title}`,
         link: `/cases/${id}`,
         email: MailTemplate.CASE_ASSIGNED,
+        tlp: updated.tlp as Tlp,
       });
     }
 

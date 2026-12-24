@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { AuditAction, CaseStatus, MailTemplate, formatCaseNumber } from '@black-ticket/shared';
+import { AuditAction, CaseStatus, MailTemplate, type Tlp, formatCaseNumber } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -89,6 +89,7 @@ export class SlaService {
         title: true,
         createdAt: true,
         severity: true,
+        tlp: true,
         slaDueAt: true,
         assigneeId: true,
         reporterId: true,
@@ -110,6 +111,7 @@ export class SlaService {
           // The case someone owns has blown its target; that is precisely the
           // thing they need to hear about without being at the screen.
           email: MailTemplate.SLA_BREACH,
+          tlp: row.tlp as Tlp,
         });
       }
 
