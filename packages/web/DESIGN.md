@@ -74,12 +74,12 @@ More would mean nothing looks raised.
 
 ```
 ┌──────────────────────────────────────────┐
-│  · domain        · URL          · host   │
+│  · run.ps1       · j.doe        · FS-02  │
 │  Black Ticket   ╲╲___                 ___│
 │  Sign In          ╲╲╲___     ★     ___╱╱╱│
 │  [form]              ╲╲___╱─────╲___╱╱   │
 │  Authorised…             ╱  ╱ ╲  ╲       │
-│        · e-mail ─── one case ─── · host  │
+│   evil[.]com ─── Phishing ─── 203.0.113.24│
 └──────────────────────────────────────────┘
 ```
 
@@ -92,10 +92,16 @@ around them — nothing that moves is ever behind a field.
 - **The emblem is put together from its own digits.** They drift in from all over the
   screen in 2.4 seconds and settle at about a third of full strength. Every ten
   seconds light passes over it, and the digits it passes flip.
-- **The indicators behind it are kinds, not values** — `domain`, `file hash` — so
-  nobody reads a real or invented address before signing in. Every few seconds some
-  of them are linked into one case, which is what the product does. They are drawn in
-  the text colour: the accent means "clickable" and is not used here.
+- **Behind it, attacks an analyst knows take turns** (`attack-examples.ts`): evidence
+  is linked into one named case, which is what the product does, and every third time
+  something encoded is read out instead. The order and the evidence are shuffled on every
+  visit, and nothing repeats until all of its kind were shown. They are drawn in the text colour: the accent
+  means "clickable" and is not used here.
+- **The examples are only text.** Addresses are written `hxxps://evil[.]com`, the IP
+  addresses are from the ranges reserved for documentation, and there is no real
+  payload: the page has to get past mail gateways, proxies and endpoint protection.
+- **They go where there is room.** `findRoom` keeps them off the form and the emblem;
+  on a phone, where there is none, only the faint words remain.
 - **It ignores the pointer.** Nothing on this screen reacts to anything but the form.
 - **On signing in** the digits stream towards the form and the form fades, for
   `LEAVE_SECONDS` (0.55). That is the only time anyone waits for it: the fields can be

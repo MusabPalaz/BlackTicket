@@ -1,3 +1,4 @@
+import { looseEvidence } from './attack-examples';
 import { EMBLEM_ASPECT, EMBLEM_GRID } from './emblem-grid';
 
 /**
@@ -50,11 +51,6 @@ export interface SceneLayout {
 }
 
 export const LAYERS = 2;
-/** From a hub's dot to the middle of the case drawn over its word. */
-export const CASE_CENTRE = 36;
-
-/** The kinds of indicator that turn up in alerts. Never a value, real or made up. */
-const KINDS = ['IP address', 'domain', 'file hash', 'URL', 'e-mail', 'host'];
 
 /** Seconds one digit takes to reach its place. */
 const TRAVEL = 1.5;
@@ -71,8 +67,8 @@ const LIGHT_FIRST = ASSEMBLED_AT + 0.8;
 /** The emblem is a backdrop: this is how much of itself it shows at rest. */
 const REST = 0.36;
 
-/** Seconds a group of indicators takes to be linked, shown and let go. */
-export const LINK_SECONDS = 6.5;
+/** Seconds one example takes to appear, be read and fade. `scene-hold` in index.css is as long. */
+export const ROUND_SECONDS = 8;
 
 /** A small repeatable random source, so a resize redraws the same scene. */
 export function randomFrom(seed: number): () => number {
@@ -180,10 +176,10 @@ export function digitLeaving(
   };
 }
 
-/** From the dot to the end of the word: 12px monospace, so counting is enough. */
-const wordWidth = (label: string) => 10 + label.length * 7.25;
+/** One character of 12px monospace, near enough to lay words out by counting. */
+const CHARACTER = 7.25;
 
-const overlaps = (a: Box, b: Box) =>
+export const overlaps = (a: Box, b: Box) =>
   a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 /** Whether `box` would sit on the emblem — or between the wings of a small one. */
@@ -200,6 +196,14 @@ function coversEmblem(emblem: Box, box: Box): boolean {
   return false;
 }
 
+/** The dot and its word, with room to drift. */
+export const indicatorBox = ({ x, y, label }: Pick<Indicator, 'x' | 'y' | 'label'>): Box => ({
+  x: x - 14,
+  y: y - 18,
+  width: 38 + label.length * CHARACTER,
+  height: 36,
+});
+
 /** Scatters indicators over whatever the emblem and the form leave free. */
 export function layoutIndicators(
   width: number,
@@ -208,7 +212,7 @@ export function layoutIndicators(
   form: Box,
   random: () => number,
 ): Indicator[] {
-  const columns = Math.max(2, Math.floor(width / 135));
+  const columns = Math.max(2, Math.floor(width / 185));
   const rows = Math.max(4, Math.floor(height / 74));
   const keepClear = {
     x: form.x - 28,
@@ -217,6 +221,7 @@ export function layoutIndicators(
     height: form.height + 56,
   };
 
+  const words = looseEvidence(random);
   const indicators: Indicator[] = [];
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
@@ -224,65 +229,174 @@ export function layoutIndicators(
         id: `${row}-${column}`,
         x: ((column + 0.5 + (random() - 0.5) * 0.6) * width) / columns,
         y: ((row + 0.5 + (random() - 0.5) * 0.6) * height) / rows,
-        label: KINDS[Math.floor(random() * KINDS.length)] ?? 'host',
+        label: words[(row * columns + column) % words.length] ?? '',
         layer: Math.floor(random() * LAYERS),
       };
-      // The dot and the word on either side of it, with room to drift.
-      const box = { x: indicator.x - 14, y: indicator.y - 16, width: 112, height: 32 };
+      const box = indicatorBox(indicator);
       if (box.x < 0 || box.x + box.width > width || box.y < 0 || box.y + box.height > height) {
         continue;
       }
-      if (!overlaps(box, keepClear) && !coversEmblem(emblem, box)) indicators.push(indicator);
+      if (overlaps(box, keepClear) || coversEmblem(emblem, box)) continue;
+      // Long words reach into the next column.
+      if (indicators.some((other) => overlaps(box, indicatorBox(other)))) continue;
+      indicators.push(indicator);
     }
   }
   return indicators;
 }
 
-export interface Group {
-  hub: Indicator;
-  /** The middle of the case that covers the hub's word: where the lines meet. */
-  centre: { x: number; y: number };
-  /** `from` is the end of the word facing the hub, where its line starts. */
-  members: { indicator: Indicator; from: { x: number; y: number } }[];
+/** Seconds into the round when decoding starts, and how long it runs. */
+export const DECODE_AFTER = 1.8;
+export const DECODE_SECONDS = 1.8;
+/** Characters on a line of encoded text before it wraps. */
+export const ENCODED_COLUMNS = 62;
+
+/** A piece of evidence and its line to the case. */
+export interface Evidence {
+  text: string;
+  /** The word's box. */
+  box: Box;
+  /** Where its line starts, on the side facing the case. */
+  from: { x: number; y: number };
 }
 
-/** One indicator and its nearest neighbours, or nothing where they are sparse. */
-export function pickGroup(
-  indicators: Indicator[],
-  layout: Pick<SceneLayout, 'form'>,
-  seed: number,
-): Group | null {
-  // Lines run between them, so none may have to cross the form.
-  const formEnds = layout.form.x + layout.form.width + 20;
-  const beside = indicators.filter((indicator) => indicator.x > formEnds);
-  const random = randomFrom(seed);
+export interface Stage {
+  /** Everything drawn, for clearing the loose words out from under it. */
+  bounds: Box;
+  centre: { x: number; y: number };
+  evidence: Evidence[];
+}
 
-  // A hub on the edge of a gap has too few neighbours; a few tries find another.
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const hub = beside[Math.floor(random() * beside.length)];
-    if (!hub) return null;
-    const distance = (other: Indicator) => Math.hypot(other.x - hub.x, other.y - hub.y);
-    const centre = { x: hub.x + CASE_CENTRE, y: hub.y };
-    const members: Group['members'] = [];
-    const angles: number[] = [];
+const LINE = 18;
+/** Room for the slow drift of the layer everything is drawn in. */
+const DRIFT = 12;
 
-    for (const indicator of beside
-      .filter((other) => other !== hub && distance(other) > 70 && distance(other) < 380)
-      .sort((a, b) => distance(a) - distance(b))) {
-      const wordEnds = indicator.x + wordWidth(indicator.label);
-      // Straight above or below its own word, a line would strike it through.
-      if (centre.x >= indicator.x && centre.x < wordEnds + 24) continue;
-      const from = { x: centre.x < indicator.x ? indicator.x : wordEnds + 6, y: indicator.y };
-      // Two lines in nearly the same direction would run through each other's words.
-      const angle = Math.atan2(from.y - centre.y, from.x - centre.x);
-      const apart = (other: number) =>
-        Math.abs(Math.atan2(Math.sin(angle - other), Math.cos(angle - other)));
-      if (angles.some((other) => apart(other) < 0.4)) continue;
-      angles.push(angle);
-      members.push({ indicator, from });
-      if (members.length === 5) break;
+const around = (boxes: Box[]): Box => {
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((box) => box.x + box.width)) - x,
+    height: Math.max(...boxes.map((box) => box.y + box.height)) - y,
+  };
+};
+
+const grow = (box: Box, by: number): Box => ({
+  x: box.x - by,
+  y: box.y - by,
+  width: box.width + 2 * by,
+  height: box.height + 2 * by,
+});
+
+/** A random centre at which everything stays on the page, off the form and off the emblem. */
+function findRoom(
+  layout: SceneLayout,
+  random: () => number,
+  boxesAt: (x: number, y: number) => Box[],
+): { x: number; y: number } | null {
+  const { width, height, form, emblem } = layout;
+  const page: Box = { x: 0, y: 0, width, height };
+  const room: { x: number; y: number }[] = [];
+  for (let y = 30; y < height; y += 16) {
+    for (let x = 40; x < width; x += 48) {
+      const boxes = boxesAt(x, y);
+      const all = grow(around(boxes), DRIFT);
+      if (all.x < page.x || all.y < page.y) continue;
+      if (all.x + all.width > width || all.y + all.height > height) continue;
+      // The whole of it, not word by word: its lines must not cross the form either.
+      if (overlaps(all, grow(form, 16))) continue;
+      if (boxes.some((box) => coversEmblem(emblem, grow(box, 6)))) continue;
+      room.push({ x, y });
     }
-    if (members.length >= 3) return { hub, centre, members };
+  }
+  return room[Math.floor(random() * room.length)] ?? null;
+}
+
+/** Evidence fanned out on both sides of the case, as wide as the page has room for. */
+export function stageCase(
+  layout: SceneLayout,
+  title: string,
+  evidence: string[],
+  random: () => number,
+): Stage | null {
+  const rows = [Math.ceil(evidence.length / 2), Math.floor(evidence.length / 2)];
+  const caseWidth = title.length * CHARACTER + 40;
+
+  for (const { reach, gap } of [
+    { reach: 90, gap: 40 },
+    { reach: 60, gap: 30 },
+    { reach: 36, gap: 24 },
+  ]) {
+    const place = (x: number, y: number): Evidence[] =>
+      evidence.map((text, index) => {
+        const side = index % 2 === 0 ? -1 : 1;
+        const row = Math.floor(index / 2);
+        const width = text.length * CHARACTER;
+        const from = {
+          x: x + side * (caseWidth / 2 + reach + (row % 2) * 24),
+          y: y + (row - (rows[index % 2]! - 1) / 2) * gap,
+        };
+        const left = side < 0 ? from.x - 8 - width : from.x + 8;
+        return { text, from, box: { x: left, y: from.y - LINE / 2, width, height: LINE } };
+      });
+    const middle = (x: number, y: number): Box => ({
+      x: x - caseWidth / 2,
+      y: y - 14,
+      width: caseWidth,
+      height: 28,
+    });
+
+    const centre = findRoom(layout, random, (x, y) => [
+      middle(x, y),
+      ...place(x, y).map(({ box }) => box),
+    ]);
+    if (centre) {
+      const placed = place(centre.x, centre.y);
+      const boxes = [middle(centre.x, centre.y), ...placed.map(({ box }) => box)];
+      return { centre, evidence: placed, bounds: around(boxes) };
+    }
   }
   return null;
+}
+
+/** Room for a title and the encoded text under it; `centre` is their middle. */
+export function stageEncoded(
+  layout: SceneLayout,
+  encoded: string,
+  random: () => number,
+): Stage | null {
+  const width = Math.min(encoded.length, ENCODED_COLUMNS) * CHARACTER + 4;
+  const height = LINE * (1 + Math.ceil(encoded.length / ENCODED_COLUMNS)) + 6;
+  const box = (x: number, y: number): Box => ({
+    x: x - width / 2,
+    y: y - height / 2,
+    width,
+    height,
+  });
+  const centre = findRoom(layout, random, (x, y) => [box(x, y)]);
+  return centre && { centre, evidence: [], bounds: box(centre.x, centre.y) };
+}
+
+const NOISE = '01abcdef=+/ABCDEF';
+
+/** The text part way from encoded to plain: read from the left, a few characters in flux. */
+export function decoding(
+  encoded: string,
+  plain: string,
+  progress: number,
+  random: () => number,
+): string {
+  const at = clamp(progress);
+  if (at === 1) return plain;
+  const eased = at * at * (3 - 2 * at);
+  const length = Math.round(encoded.length + (plain.length - encoded.length) * eased);
+  const read = Math.round(plain.length * eased);
+  const inFlux = at === 0 ? 0 : 7;
+  let text = plain.slice(0, read);
+  for (let index = read; index < length; index += 1) {
+    text +=
+      index < read + inFlux ? NOISE[Math.floor(random() * NOISE.length)] : (encoded[index] ?? '');
+  }
+  return text;
 }

@@ -336,12 +336,12 @@
     will-change: transform;
   }
 
-  /* As long as LINK_SECONDS in sign-in-scene.ts. */
-  .link-group {
-    animation: link-hold 6.5s ease-in-out both;
+  /* As long as ROUND_SECONDS in sign-in-scene.ts. */
+  .scene-hold {
+    animation: scene-hold 8s ease-in-out both;
   }
 
-  .link-in {
+  .scene-in {
     animation: fade-in 0.9s ease-in-out both;
   }
 
@@ -405,9 +405,9 @@
   }
 }
 
-@keyframes link-hold {
+@keyframes scene-hold {
   0%,
-  78% {
+  82% {
     opacity: 1;
   }
   100% {

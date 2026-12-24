@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { CASE_EXAMPLES, ENCODED_EXAMPLES, programme } from './attack-examples';
 import { EMBLEM_GRID } from './emblem-grid';
 import {
   ASSEMBLED_AT,
   LEAVE_SECONDS,
+  decoding,
   digitAt,
   digitLeaving,
   fitEmblem,
+  indicatorBox,
   layoutDigits,
   layoutIndicators,
-  pickGroup,
+  overlaps,
   randomFrom,
   restsFor,
+  stageCase,
+  stageEncoded,
   type Box,
+  type SceneLayout,
 } from './sign-in-scene';
 
 const form: Box = { x: 130, y: 250, width: 340, height: 400 };
@@ -43,34 +49,89 @@ describe('the sign-in backdrop', () => {
     }
   });
 
+  const layoutOf = (width: number, height: number, mark: Box, clear: Box): SceneLayout => ({
+    width,
+    height,
+    emblem: mark,
+    form: clear,
+    seed: 2,
+    indicators: layoutIndicators(width, height, mark, clear, randomFrom(2)),
+  });
+  const desktop = layoutOf(1_440, 900, emblem, form);
+  const phone = layoutOf(375, 812, fitEmblem({ x: 24, y: 40, width: 327, height: 156 }), {
+    x: 24,
+    y: 220,
+    width: 327,
+    height: 420,
+  });
+
   it.each([
-    ['a desktop', 1_440, 900, emblem, form],
-    [
-      'a phone',
-      375,
-      812,
-      fitEmblem({ x: 24, y: 40, width: 327, height: 156 }),
-      { x: 24, y: 220, width: 327, height: 420 },
-    ],
-  ])('keeps indicators off the form on %s', (_name, width, height, mark, clear) => {
-    for (const { x, y } of layoutIndicators(width, height, mark, clear, randomFrom(2))) {
-      const inside =
-        x + 98 > clear.x && x < clear.x + clear.width && y > clear.y && y < clear.y + clear.height;
-      expect(inside).toBe(false);
+    ['a desktop', desktop],
+    ['a phone', phone],
+  ])('keeps loose words off the form and off each other on %s', (_name, layout) => {
+    expect(layout.indicators.length).toBeGreaterThan(0);
+    for (const indicator of layout.indicators) {
+      expect(overlaps(indicatorBox(indicator), layout.form)).toBe(false);
+      const others = layout.indicators.filter((other) => other !== indicator);
+      expect(others.some((other) => overlaps(indicatorBox(indicator), indicatorBox(other)))).toBe(
+        false,
+      );
     }
   });
 
-  it('never draws a line across the form', () => {
-    const indicators = layoutIndicators(1_440, 900, emblem, form, randomFrom(3));
-    let found = 0;
-    for (let round = 0; round < 50; round += 1) {
-      const group = pickGroup(indicators, { form }, round);
-      if (!group) continue;
-      found += 1;
-      for (const { x } of [group.hub, ...group.members.map((member) => member.from)]) {
-        expect(x).toBeGreaterThan(form.x + form.width);
-      }
+  it('finds room for every example on a desktop, never over the form', () => {
+    const roundOf = programme(randomFrom(5));
+    for (let round = 0; round < 90; round += 1) {
+      const { kind, example } = roundOf(round);
+      const stage =
+        kind === 'case'
+          ? stageCase(
+              desktop,
+              `${example.name}  ${example.technique}`,
+              example.evidence,
+              randomFrom(round),
+            )
+          : stageEncoded(desktop, example.encoded, randomFrom(round));
+      expect(stage, example.name).not.toBeNull();
+      expect(overlaps(stage!.bounds, form)).toBe(false);
     }
-    expect(found).toBeGreaterThan(10);
+  });
+
+  it('shows no example where there is no room for one', () => {
+    const [example] = CASE_EXAMPLES;
+    const evidence = example!.evidence.slice(0, 5);
+    expect(stageCase(phone, example!.name, evidence, randomFrom(1))).toBeNull();
+  });
+
+  it('repeats nothing until everything was shown, and then with other evidence', () => {
+    const roundOf = programme(randomFrom(6));
+    const cases = Array.from({ length: 60 }, (_, round) => roundOf(round)).filter(
+      ({ kind }) => kind === 'case',
+    );
+    const first = cases.slice(0, CASE_EXAMPLES.length).map(({ example }) => example.name);
+    expect(new Set(first).size).toBe(CASE_EXAMPLES.length);
+    expect(cases[CASE_EXAMPLES.length]!.example.name).toBe(first[0]);
+    expect(cases[CASE_EXAMPLES.length]!.example).not.toEqual(cases[0]!.example);
+  });
+
+  it('starts somewhere else on another visit', () => {
+    const openings = [1, 2, 3, 4, 5, 6].map((seed) => programme(randomFrom(seed))(0).example.name);
+    expect(new Set(openings).size).toBeGreaterThan(2);
+  });
+
+  it('decodes from exactly what is encoded to exactly what it says', () => {
+    for (const { encoded, plain } of ENCODED_EXAMPLES) {
+      expect(decoding(encoded, plain, 0, Math.random)).toBe(encoded);
+      expect(decoding(encoded, plain, 1, Math.random)).toBe(plain);
+    }
+    const [command] = ENCODED_EXAMPLES;
+    const bytes = atob(command!.encoded.replace('powershell -enc ', ''));
+    expect(`powershell ${bytes.replaceAll('\0', '')}`).toBe(command!.plain);
+  });
+
+  it('shows no address that could be opened', () => {
+    const shown = JSON.stringify([CASE_EXAMPLES, ENCODED_EXAMPLES]);
+    expect(shown).not.toMatch(/https?:/);
+    expect(shown).not.toMatch(/evil\.com/);
   });
 });
