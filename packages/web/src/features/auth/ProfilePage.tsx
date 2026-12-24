@@ -7,6 +7,7 @@ import { api, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
 import { Alert, Badge, Button, Card, Field, Input } from '@/components/ui';
 import { formatDateTime } from '@/components/case-bits';
+import { PrivacyNoticeLink } from '@/features/privacy/PrivacyNoticeLink';
 import { useConfirm } from '@/components/ConfirmDialog';
 
 /**
@@ -160,6 +161,7 @@ export function ProfilePage() {
             </dd>
           </div>
         </dl>
+        <PrivacyNoticeLink className="mt-3 inline-block text-xs text-[var(--color-content-muted)] underline hover:text-[var(--color-content)]" />
       </Card>
 
       {recoveryCodes && (

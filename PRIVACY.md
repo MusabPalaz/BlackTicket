@@ -14,7 +14,8 @@ So there are two different answers to "who is responsible for my data?":
 If your employer or a client runs the Black Ticket you use, ask them for their privacy
 notice. If you run it, there is a sample text to start yours from:
 [in English for the GDPR](docs/privacy-notice-template.md) and
-[in Turkish for the KVKK](docs/privacy-notice-template.tr.md).
+[in Turkish for the KVKK](docs/privacy-notice-template.tr.md). Yours can be
+[published in the application](docs/admin-guide.md#privacy-notice).
 
 This page describes what the software does. It is not legal advice.
 

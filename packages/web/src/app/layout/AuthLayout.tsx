@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { BRANDING } from '@black-ticket/shared';
 import { SignInBackdrop } from '@/components/brand/SignInBackdrop';
+import { PrivacyNoticeLink } from '@/features/privacy/PrivacyNoticeLink';
 import { cx } from '@/components/ui';
 
 /**
@@ -67,6 +68,7 @@ export function AuthLayout({
         <div className="mt-6 space-y-1 text-xs text-[var(--color-content-muted)]">
           {footer && <p>{footer}</p>}
           <p>Authorised access only. Every action is recorded.</p>
+          <PrivacyNoticeLink className="inline-block underline hover:text-[var(--color-content)]" />
         </div>
       </main>
     </div>

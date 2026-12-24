@@ -6,6 +6,8 @@ import { THEMES, setTheme, useTheme, type ThemeId } from '@/lib/theme';
 import { cx } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
+import { usePrivacyNotice } from '@/features/privacy/privacy-notice';
+import { PrivacyNoticeLink } from '@/features/privacy/PrivacyNoticeLink';
 
 /** Initials from a full name, falling back to the username. */
 function initialsOf(fullName: string | undefined, username: string | undefined): string {
@@ -31,6 +33,8 @@ export function UserMenu() {
   const savePreferences = useSavePreferences();
   const toast = useToast();
   const confirm = useConfirm();
+  // Asked for before the menu opens, so its link does not turn up a moment late.
+  usePrivacyNotice();
 
   /** Applied at once, then saved to the account so it follows the person. */
   function chooseTheme(next: ThemeId) {
@@ -164,6 +168,12 @@ export function UserMenu() {
           >
             Change password
           </button>
+
+          <PrivacyNoticeLink
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="block w-full px-4 py-2.5 text-left text-sm hover:bg-[var(--color-surface-overlay)]"
+          />
 
           {/* Kept open after a choice, so the two can be compared side by side. */}
           <div

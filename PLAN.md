@@ -157,6 +157,7 @@ BlackTicket/
 │  │     │  ├─ notifications/   # in-app notifications
 │  │     │  ├─ mail/            # outbound e-mail and its queue
 │  │     │  ├─ teams/           # Microsoft Teams channel and its queue
+│  │     │  ├─ privacy-notice/  # The organisation's own notice, uploaded and published
 │  │     │  ├─ catalog/ health/ settings/
 │  │     │  └─ admin/           # CMS endpoints
 │  │     └─ prisma/             # database client
@@ -496,6 +497,8 @@ POST   /admin/settings/identity-domain/unlock   unlock (password + reason, audit
 GET/PUT /admin/settings/auth-policy              single sign-on
 GET/PUT /admin/settings/mail                     outbound e-mail, + /test-connection | /test-send | /log
 GET/PUT /admin/settings/teams                    Teams channel, + /test; the address is never returned
+GET/PUT /admin/settings/privacy-notice           Files and publishing; GET/PUT/DELETE /:language for one file
+GET    /privacy-notice | /:language              Public: the published notice
 GET/PUT /admin/settings/retention                data retention
 GET/POST/DELETE /admin/task-templates            playbooks
 GET    /admin/system/health                      system health

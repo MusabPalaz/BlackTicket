@@ -178,6 +178,9 @@ organisation is responsible for that data. What is stored, and a sample notice
 to start yours from:
 <https://github.com/MusabPalaz/BlackTicket/blob/main/PRIVACY.md>
 
+Upload your notice under **System Settings** → **Privacy Notice** and publish it. It is
+then linked from the sign-in screen.
+
 ---
 
 ## Updating

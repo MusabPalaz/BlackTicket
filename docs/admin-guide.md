@@ -260,6 +260,30 @@ whether anyone is measured against them at all. In a team that does not work to 
 SLA, monitoring left on raises a notification for every late case, and the bell
 loses its meaning.
 
+### Privacy notice
+
+Your organisation's own text about the data in this system, for the people who use it.
+There is one file per language, English and Turkish: a PDF up to 5 MB, or Markdown
+(`.md`, saved as UTF-8) up to 256 KB. Word files are not accepted; save them as PDF.
+
+1. `Upload` the file. It is a draft: nobody else sees it.
+2. Check it with `Preview`, or `Download` for a PDF.
+3. `Publish`. A `Privacy notice` link appears on the sign-in screen and, for everybody who
+   is signed in, in the profile menu at the top right and on the account page. A PDF
+   opens in the browser, Markdown on a page of the application.
+
+> **A published notice can be read without signing in**, by anybody who can reach the
+> server, because it also covers the sign-in itself. Put nothing confidential in it.
+
+While it is published, a new file replaces the old one at once; `Withdraw` first if you
+want to check it. Deleting the last file withdraws the notice. The files are part of the
+database backup. The audit trail records every upload with the file's SHA-256, so you can
+show later which text was published when; keep the old versions yourself.
+
+To start from, there is a sample for the [GDPR](privacy-notice-template.md) and one in
+Turkish for the [KVKK](privacy-notice-template.tr.md). Upload only the notice itself,
+not the instructions above it.
+
 ---
 
 ## 8. Playbooks (`Playbooks`)
@@ -410,7 +434,8 @@ guess that number on your behalf.
 What personal data the application holds, and what of it leaves the server, is listed in
 [PRIVACY.md](../PRIVACY.md). Your users have to be told as well: there is a sample text
 for the [GDPR](privacy-notice-template.md) and, in Turkish, for the
-[KVKK](privacy-notice-template.tr.md).
+[KVKK](privacy-notice-template.tr.md), and yours can be published
+[in the application](#privacy-notice).
 
 ---
 

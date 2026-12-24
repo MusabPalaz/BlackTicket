@@ -105,8 +105,8 @@ SELECT u."username", u."lastLoginAt", d."createdAt" AS "disabledAt"
 
 ### Added since the third review · 2026-12-24
 
-Case notes, reasons for cases on hold, the handover page and the Teams channel are
-newer than the reviews above. They were written with the same rules and are covered by
+Case notes, reasons for cases on hold, the handover page, the Teams channel and the
+privacy notice are newer than the reviews above. They were written with the same rules and are covered by
 tests, but no separate review has looked at them. What matters for security:
 
 - **The Teams channel is a second way out for case data**, off until an administrator
@@ -116,6 +116,11 @@ tests, but no separate review has looked at them. What matters for security:
 - **The workflow address works like a password.** It is stored encrypted, never sent
   back to the screen, and kept out of the audit trail and error messages.
 - **Case notes** can be added but not changed or deleted.
+- **The privacy notice is the only file upload.** It needs the settings permission, and
+  the body is read only after that has been checked. A file is taken as PDF or Markdown
+  by its content, 5 MB at most, and sent back with a fixed type and name. Markdown is
+  drawn without writing HTML, so markup in it is shown as text, and links go only to web
+  and mail addresses. Once published, it can be read without signing in.
 - **Updates no longer contact anyone.** The migration step reported the version, the
   platform and an id of the installation to Prisma, and `npx` asked the npm registry for
   a newer npm. The image switches both off; [PRIVACY.md](../PRIVACY.md) lists what

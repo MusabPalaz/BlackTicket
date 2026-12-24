@@ -4,6 +4,7 @@ import { Severity } from '@black-ticket/shared';
 import { api, ApiError } from '@/lib/api';
 import { Alert, Badge, Button, Card, Field, Input, cx } from '@/components/ui';
 import { useConfirm } from '@/components/ConfirmDialog';
+import { PrivacyNoticeCard } from './PrivacyNoticeCard';
 import type { CategoryRow, SlaPolicyRow } from './types';
 
 const controlClass =
@@ -82,8 +83,8 @@ export function SettingsPage() {
       <header>
         <h1 className="text-xl font-semibold tracking-tight">System Settings</h1>
         <p className="mt-1 text-sm text-[var(--color-content-muted)]">
-          Case categories and SLA targets. The organisation domain, correlation whitelist and API
-          keys have their own screens.
+          SLA targets, case categories and the privacy notice. The organisation domain, correlation
+          whitelist and API keys have their own screens.
         </p>
       </header>
 
@@ -349,6 +350,8 @@ export function SettingsPage() {
               </tbody>
             </table>
           </Card>
+
+          <PrivacyNoticeCard />
         </div>
 
         <div className="space-y-4">

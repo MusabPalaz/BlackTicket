@@ -109,7 +109,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     to: '/admin/settings',
     label: 'System Settings',
-    hint: 'Categories and SLA targets',
+    hint: 'SLA targets, categories and privacy notice',
     icon: <IconSettings className={ICON_CLASS} />,
     permission: Permission.SETTINGS_MANAGE,
     section: 'admin',

@@ -27,6 +27,7 @@ What an analyst has in one place:
 - **SLA targets**, cases on hold with a reason and a reminder, and a **handover** page
   for the change of shift.
 - **Notifications** in the application, by e-mail and in a Microsoft Teams channel.
+- **Your own privacy notice**, uploaded as PDF or Markdown and linked from the sign-in screen.
 
 Around it: roles, two-factor authentication, optional single sign-on (OIDC) and
 directory sync (SCIM), and an audit trail the application itself cannot change.

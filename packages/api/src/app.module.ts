@@ -25,6 +25,7 @@ import { CasesModule } from './modules/cases/cases.module';
 import { ObservablesModule } from './modules/observables/observables.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { MetricsModule } from './modules/metrics/metrics.module';
+import { PrivacyNoticeModule } from './modules/privacy-notice/privacy-notice.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -100,6 +101,7 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
     NotificationsModule,
     AlertsModule,
     MetricsModule,
+    PrivacyNoticeModule,
     HealthModule,
   ],
   providers: [

@@ -388,6 +388,71 @@ async function main() {
     `events ${saved.body.events?.join(', ')}`,
   );
 
+  console.log('\nPrivacy notice');
+  const NOTICE = '/admin/settings/privacy-notice';
+  const uploadNotice = async (language: string, name: string, content: BlobPart, who: Who) => {
+    const form = new FormData();
+    form.append('file', new Blob([content]), name);
+    const response = await fetch(`${API}${NOTICE}/${language}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${tokens.get(who)}` },
+      body: form,
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const published = async () => (await request('GET', '/privacy-notice')).body.items.length;
+  for (const { language } of (await get(NOTICE, 'admin')).body.files) {
+    await del(`${NOTICE}/${language}`, 'admin');
+  }
+
+  const leadUpload = await uploadNotice('en', 'notice.md', '# Notice', 'lead');
+  check('only administrators upload it', leadUpload.status === 403, `status ${leadUpload.status}`);
+  const early = await request('PUT', NOTICE, { enabled: true }, 'admin');
+  check('nothing to publish before a file is there', early.status === 400, early.body.message);
+  const page = await uploadNotice('en', 'notice.pdf', '<script>alert(1)</script>', 'admin');
+  check('a web page named .pdf is refused', page.status === 400, page.body.message);
+  const huge = await uploadNotice('en', 'big.pdf', new Uint8Array(5 * 1024 * 1024 + 1), 'admin');
+  check('a file over 5 MB is refused', huge.status === 413, huge.body.message);
+  const german = await uploadNotice('de', 'notice.md', '# Hinweis', 'admin');
+  check('an unknown language is refused', german.status === 400, german.body.message);
+
+  const draft = await uploadNotice('tr', 'aydınlatma metni.md', '# Aydınlatma metni', 'admin');
+  check(
+    'the file name keeps its Turkish letters',
+    draft.body.files?.[0]?.filename === 'aydınlatma metni.md',
+    draft.body.files?.[0]?.filename,
+  );
+  const hidden = await fetch(`${API}/privacy-notice/tr`);
+  check(
+    'a draft is not public',
+    hidden.status === 404 && (await published()) === 0,
+    `status ${hidden.status}`,
+  );
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(1024 * 1024, 7)]);
+  await uploadNotice('en', 'notice.pdf', pdf, 'admin');
+  await request('PUT', NOTICE, { enabled: true }, 'admin');
+  const text = await fetch(`${API}/privacy-notice/tr`);
+  check(
+    'published, it is read without signing in',
+    (await published()) === 2 && (await text.text()) === '# Aydınlatma metni',
+    text.headers.get('content-type') ?? '',
+  );
+  const file = await fetch(`${API}/privacy-notice/en`);
+  check(
+    'a PDF comes back byte for byte, as a PDF',
+    Buffer.from(await file.arrayBuffer()).equals(pdf) &&
+      file.headers.get('content-type') === 'application/pdf' &&
+      file.headers.get('x-content-type-options') === 'nosniff',
+    file.headers.get('content-disposition') ?? '',
+  );
+  await del(`${NOTICE}/en`, 'admin');
+  const withdrawn = await del(`${NOTICE}/tr`, 'admin');
+  check(
+    'deleting the last file withdraws the notice',
+    withdrawn.body.enabled === false && (await published()) === 0,
+    `published ${withdrawn.body.enabled}`,
+  );
+
   console.log(`\n${failures === 0 ? 'All checks passed.' : `${failures} check(s) FAILED.`}`);
   process.exitCode = failures === 0 ? 0 : 1;
 }

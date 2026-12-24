@@ -88,7 +88,8 @@ async function refreshSession(): Promise<boolean> {
 
 async function rawRequest(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has('Content-Type')) {
+  // For a form the browser sets the type itself: only it knows the boundary.
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const accessToken = tokenStorage.getAccess();
@@ -100,9 +101,9 @@ async function rawRequest(path: string, init: RequestInit): Promise<Response> {
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
-  options: { retryOnUnauthorized?: boolean } = {},
+  options: { retryOnUnauthorized?: boolean; blob?: boolean } = {},
 ): Promise<T> {
-  const { retryOnUnauthorized = true } = options;
+  const { retryOnUnauthorized = true, blob = false } = options;
 
   let response = await rawRequest(path, init);
 
@@ -116,6 +117,7 @@ export async function apiFetch<T>(
   }
 
   if (response.status === 204) return undefined as T;
+  if (blob && response.ok) return (await response.blob()) as T;
 
   const isJson = response.headers.get('content-type')?.includes('application/json');
   const payload = isJson ? await response.json() : await response.text();
@@ -130,10 +132,13 @@ export async function apiFetch<T>(
 
 export const api = {
   get: <T>(path: string) => apiFetch<T>(path),
+  /** For a file, which has to be fetched here because a link cannot carry the token. */
+  blob: (path: string) => apiFetch<Blob>(path, {}, { blob: true }),
   post: <T>(path: string, body?: unknown, options?: { retryOnUnauthorized?: boolean }) =>
     apiFetch<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) }, options),
   put: <T>(path: string, body: unknown) =>
     apiFetch<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  upload: <T>(path: string, form: FormData) => apiFetch<T>(path, { method: 'PUT', body: form }),
   patch: <T>(path: string, body: unknown) =>
     apiFetch<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   delete: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),

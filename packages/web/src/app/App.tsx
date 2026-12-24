@@ -23,6 +23,7 @@ import { AuditLogPage } from '@/features/admin/AuditLogPage';
 import { SettingsPage } from '@/features/admin/SettingsPage';
 import { SystemPage } from '@/features/admin/SystemPage';
 import { PlaybooksPage } from '@/features/admin/PlaybooksPage';
+import { PrivacyNoticePage } from '@/features/privacy/PrivacyNoticePage';
 import { ProfilePage } from '@/features/auth/ProfilePage';
 import { AlertsPage } from '@/features/alerts/AlertsPage';
 import { UsersPage } from '@/features/admin/UsersPage';
@@ -82,6 +83,8 @@ export function App() {
       <Route path="/login" element={<LoginPage />} />
       {/* Public: the browser lands here from the provider with no session yet. */}
       <Route path="/auth/sso/callback" element={<SsoCallbackPage />} />
+      {/* Public: it covers signing in, so it can be read before. */}
+      <Route path="/privacy" element={<PrivacyNoticePage />} />
 
       <Route
         path="/change-password"

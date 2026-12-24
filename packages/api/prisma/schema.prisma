@@ -389,6 +389,21 @@ model SystemSetting {
   @@map("system_setting")
 }
 
+/// The organisation's own privacy notice. Whether it is published is a setting.
+model PrivacyNotice {
+  /// One of PRIVACY_NOTICE_LANGUAGES.
+  language   String   @id
+  /// PDF or MARKDOWN, read from the content.
+  format     String
+  filename   String
+  size       Int
+  sha256     String
+  content    Bytes
+  uploadedAt DateTime
+
+  @@map("privacy_notice")
+}
+
 // ---------------------------------------------------------------------------
 // Cases
 // ---------------------------------------------------------------------------
