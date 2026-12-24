@@ -123,6 +123,27 @@ queue as `NEW`, again with an optional reason for the audit log.
 `Open case` acts immediately; `Ignore` and `Restore` ask for confirmation first.
 If an alert should be dismissed and you are an analyst, ask your SOC lead.
 
+### What is already known about an alert
+
+The queue looks up every waiting alert's indicators for you, by the same rules as
+the Case Radar (section 5):
+
+- **Seen on an open case** — an open case already has one or more of these
+  indicators. The box names the case, its assignee and what is shared.
+  `Merge into BT-…` adds the alert to that case at once; there is no undo, so open
+  the case first if you are not sure it is the same incident.
+- **Seen before · last verdict** — no open case shares an indicator, but a closed
+  one did; this is how the most recent of them ended.
+- **Nothing shown** — none of the indicators point to another case.
+
+Open the alert's details to see, beside each indicator, how many cases it is on.
+Whitelisted and noisy indicators are marked there and never point to an open case.
+
+To find alerts by indicator, type an IP address, domain, URL or hash — or part of
+one — in the queue's search box. Defanged input such as `185.220.101[.]4` works. The
+search covers the status chosen beside it; pick `All` to include alerts that were
+imported or ignored.
+
 If the same alert is sent twice, the system accepts it once (the source + source
 identifier pair is unique), so retries from an integration are safe.
 
@@ -279,7 +300,8 @@ tasks").
 
 The `Observables` screen searches **across all cases**. Type an IP; you get, on one
 screen, which cases that indicator appeared on, when, and how many times. It is the
-fastest way to ask whether an incident has happened to you before.
+fastest way to ask whether an incident has happened to you before. It covers cases
+only; to find alerts that carry an indicator, search the alert queue (section 4).
 
 The `sightings` view gives an indicator's history: first seen, last seen, number of
 cases.

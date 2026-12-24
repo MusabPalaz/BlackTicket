@@ -647,6 +647,8 @@ model Alert {
   rawPayload  Json
   /// Parsed observables, materialized into real rows only on import.
   observables Json     @default("[]")
+  /// The indicators' normalised values, one per line, for the queue's search.
+  indicatorText String @default("")
   mitre       String[] @default([])
 
   status AlertStatus @default(NEW)

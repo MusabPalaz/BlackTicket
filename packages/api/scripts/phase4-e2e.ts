@@ -176,6 +176,22 @@ async function main() {
     observables: [{ type: 'IP', value: sharedIp, isIoc: true }],
   };
   const second = await ingest(secondAlert, key);
+  const waiting = await get(`/alerts/${second.body.id}`, 'analyst1');
+  check(
+    'an alert names the open case that shares its indicator',
+    waiting.body.radar.openCases[0]?.caseId === importedCase.id &&
+      waiting.body.radar.openCases[0].shared[0] === sharedIp,
+    waiting.body.radar.openCases[0]?.reference,
+  );
+  const byIndicator = await get(
+    `/alerts?status=NEW&q=${encodeURIComponent(sharedIp.replace('.', '[.]'))}`,
+    'analyst1',
+  );
+  check(
+    'the queue is searched by indicator, defanged or not',
+    byIndicator.body.items.some((item: { id: string }) => item.id === second.body.id),
+    `${byIndicator.body.total} alert(s)`,
+  );
   const merged = await post(
     `/alerts/${second.body.id}/merge`,
     { caseId: importedCase.id },

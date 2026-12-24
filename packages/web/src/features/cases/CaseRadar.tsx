@@ -36,7 +36,7 @@ interface RadarIndicator {
   recent: RadarCase[];
 }
 
-interface RadarResponse {
+export interface RadarResponse {
   indicators: RadarIndicator[];
   openCases: (RadarCase & { assignee: string | null; shared: string[] })[];
 }

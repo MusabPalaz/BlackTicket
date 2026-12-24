@@ -20,6 +20,7 @@ import type {
   RestoreAlertDto,
 } from './dto/alert.dto';
 import type { ObservableInputDto } from '../observables/dto/observable.dto';
+import { indicatorSearchTerm, indicatorText } from './indicator-text';
 
 @Injectable()
 export class AlertsService {
@@ -103,6 +104,7 @@ export class AlertsService {
         categoryId: category?.id ?? null,
         rawPayload: (dto.raw ?? {}) as Prisma.InputJsonValue,
         observables: (dto.observables ?? []) as unknown as Prisma.InputJsonValue,
+        indicatorText: indicatorText(dto.observables ?? []),
         mitre: knownTechniques.map((technique) => technique.id),
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
         apiKeyId: apiKey.id,
@@ -154,6 +156,7 @@ export class AlertsService {
             OR: [
               { title: { contains: query.q, mode: 'insensitive' } },
               { externalId: { contains: query.q, mode: 'insensitive' } },
+              { indicatorText: { contains: indicatorSearchTerm(query.q) } },
             ],
           }
         : {}),
@@ -176,7 +179,7 @@ export class AlertsService {
     ]);
 
     return {
-      items: rows.map(AlertsService.serialize),
+      items: await this.withRadar(rows),
       total,
       page,
       size,
@@ -200,7 +203,26 @@ export class AlertsService {
       include: { category: true, case: { select: { id: true, number: true, title: true, createdAt: true } } },
     });
     if (!row) throw new NotFoundException('Alert not found');
-    return AlertsService.serialize(row);
+    const [alert] = await this.withRadar([row]);
+    return alert!;
+  }
+
+  /**
+   * Adds what the team already knows about each alert's indicators, by the same
+   * rules as the Case Radar: an open case sharing one is where the alert probably
+   * belongs. Not for an alert that is on a case already — it would find that one.
+   */
+  private async withRadar(rows: Parameters<typeof AlertsService.serialize>[0][]) {
+    const radars = await this.observables.radarForEach(
+      rows.map((row) => (row.status === AlertStatus.IMPORTED ? [] : this.observablesOf(row))),
+    );
+    return rows.map((row, index) => ({
+      ...AlertsService.serialize(row),
+      radar: {
+        indicators: radars[index]!.indicators.filter((indicator) => indicator.sightings > 0),
+        openCases: radars[index]!.openCases,
+      },
+    }));
   }
 
   private observablesOf(alert: { observables: Prisma.JsonValue }): ObservableInputDto[] {
