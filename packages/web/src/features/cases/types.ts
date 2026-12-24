@@ -53,11 +53,15 @@ export interface CaseRecord {
   slaDueAt: string | null;
   slaFirstResponseDueAt: string | null;
   slaBreached: boolean;
+  /** Why the case waits and when to be reminded, while it is PENDING. */
+  holdReason: string | null;
+  holdUntil: string | null;
   summary: string | null;
   tags: string[];
   mitre: MitreRef[];
   taskCount: number;
   observableCount: number;
+  noteCount: number;
   /** Detail responses only; the case list does not carry it. */
   relatedCount?: number;
   createdAt: string;
@@ -83,6 +87,13 @@ export interface CaseTask {
   answers: TaskLogEntry[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CaseNote {
+  id: string;
+  body: string;
+  author: PersonRef;
+  createdAt: string;
 }
 
 export interface TaskLogEntry {

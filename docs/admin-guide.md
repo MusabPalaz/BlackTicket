@@ -195,8 +195,10 @@ domain, and everything goes out from that address.
   path.
 - Sending stays off until you press **`Turn on`**.
 
-Events that trigger e-mail: a case being assigned to **someone else**, and a case
-breaching its SLA. Nothing about passwords or 2FA is ever sent — with SSO those
+Events that trigger e-mail: a case being assigned to **someone else**, a person being
+mentioned in a case note, the reminder on a case put on hold, and a case breaching its
+SLA. For a **TLP:RED** case the message gives only the case number, not its title or
+severity. Nothing about passwords or 2FA is ever sent — with SSO those
 belong to the identity provider, and the application never even sees them.
 
 Messages are queued, never sent while someone waits. A slow or unreachable mail

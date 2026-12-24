@@ -17,7 +17,7 @@ export interface ConfirmField {
   /** Key of the value in the result. */
   name: string;
   label: string;
-  kind?: 'text' | 'textarea' | 'password' | 'code' | 'select';
+  kind?: 'text' | 'textarea' | 'password' | 'code' | 'select' | 'datetime';
   placeholder?: string;
   hint?: string;
   required?: boolean;
@@ -285,7 +285,13 @@ function ConfirmDialog({
           <Input
             {...common}
             ref={claimFocus}
-            type={field.kind === 'password' ? 'password' : 'text'}
+            type={
+              field.kind === 'password'
+                ? 'password'
+                : field.kind === 'datetime'
+                  ? 'datetime-local'
+                  : 'text'
+            }
             autoComplete={
               field.autoComplete ??
               (field.kind === 'password'

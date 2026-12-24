@@ -19,11 +19,14 @@ import { Permission } from '@black-ticket/shared';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { CasesService, type ActorContext } from './cases.service';
 import { AttackMapService } from './attack-map.service';
+import { CaseNotesService } from './case-notes.service';
+import { HandoverService } from './handover.service';
 import {
   AssignCaseDto,
   ChangeStatusDto,
   CloseCaseDto,
   CreateCaseDto,
+  CreateCaseNoteDto,
   ListCasesQueryDto,
   SetMitreDto,
   UpdateCaseDto,
@@ -35,6 +38,8 @@ export class CasesController {
   constructor(
     private readonly cases: CasesService,
     private readonly attackMap: AttackMapService,
+    private readonly notes: CaseNotesService,
+    private readonly handover: HandoverService,
   ) {}
 
   private actor(user: User, request: Request): ActorContext {
@@ -53,6 +58,13 @@ export class CasesController {
   @ApiOperation({ summary: 'Counters for the dashboard' })
   summary(@CurrentUser() user: User) {
     return this.cases.summary(user.id);
+  }
+
+  @Get('handover')
+  @RequirePermissions(Permission.CASE_READ)
+  @ApiOperation({ summary: 'Open work and the last note on each case, for a shift change' })
+  handoverView() {
+    return this.handover.view();
   }
 
   @Post()
@@ -104,7 +116,7 @@ export class CasesController {
     @CurrentUser() user: User,
     @Req() request: Request,
   ) {
-    return this.cases.changeStatus(id, dto.status, this.actor(user, request));
+    return this.cases.changeStatus(id, dto, this.actor(user, request));
   }
 
   @Post(':id/close')
@@ -150,6 +162,26 @@ export class CasesController {
   @ApiOperation({ summary: 'Merged audit trail and analyst notes, newest first' })
   timeline(@Param('id', ParseUUIDPipe) id: string) {
     return this.cases.timeline(id);
+  }
+
+  @Get(':id/notes')
+  @RequirePermissions(Permission.CASE_READ)
+  @ApiOperation({ summary: 'Notes on the case, newest first' })
+  listNotes(@Param('id', ParseUUIDPipe) id: string) {
+    return this.notes.list(id);
+  }
+
+  // The permission task answers need: a note is the same kind of record.
+  @Post(':id/notes')
+  @RequirePermissions(Permission.TASK_MANAGE)
+  @ApiOperation({ summary: 'Add a note; notes are permanent' })
+  addNote(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateCaseNoteDto,
+    @CurrentUser() user: User,
+    @Req() request: Request,
+  ) {
+    return this.notes.add(id, dto.body, this.actor(user, request));
   }
 
   @Post(':id/mitre')

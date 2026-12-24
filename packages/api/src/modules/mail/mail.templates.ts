@@ -58,6 +58,18 @@ export function render(template: MailTemplate, context: TemplateContext): Render
         text: shell(context, 'The alert queue has grown past its threshold.'),
       };
 
+    case MailTemplate.CASE_MENTION:
+      return {
+        subject: `[Black Ticket] ${context.title}`,
+        text: shell(context, 'You were mentioned in a note on a case.'),
+      };
+
+    case MailTemplate.CASE_HOLD_DUE:
+      return {
+        subject: `[Black Ticket] ${context.title}`,
+        text: shell(context, 'The reminder set when this case was put on hold is due.'),
+      };
+
     case MailTemplate.TEST:
       return {
         subject: '[Black Ticket] Test message',
