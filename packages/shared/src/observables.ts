@@ -31,16 +31,25 @@ export type NormalizeResult =
 /**
  * Undoes the ways people make indicators safe to paste into a chat window.
  * Applied before any type-specific parsing.
+ *
+ * For a single value. There "user at evil.com" can only be an address; in running
+ * text it cannot be told from "sign in at evil.com", so `refangText` leaves it.
  */
 export function refang(input: string): string {
+  return refangText(input).replace(/^(\S+)\s+at\s+(?=[a-z0-9.-]+\.[a-z]{2,}$)/i, '$1@');
+}
+
+function refangText(input: string): string {
   return input
     .trim()
     .replace(/\bh(?:xx|tt)p(s?)\s*:\s*\/\//gi, 'http$1://')
     .replace(/\bh(?:xx|tt)ps?\[:\]\/\//gi, (match) => (/s\[/i.test(match) ? 'https://' : 'http://'))
     .replace(/\[\s*\.\s*\]|\(\s*\.\s*\)|\{\s*\.\s*\}/g, '.')
+    // Whoever spells out the dots spells out the "@" as well: "user at evil dot com".
+    .replace(/\s+at\s+(?=[a-z0-9-]+(?:\.[a-z0-9-]+)*\s+dot\s+[a-z0-9])/gi, '@')
     .replace(/\s+dot\s+/gi, '.')
     .replace(/\[\s*:\s*\]/g, ':')
-    .replace(/\[\s*(?:@|at)\s*\]|\(\s*(?:@|at)\s*\)|\s+at\s+(?=[a-z0-9.-]+\.[a-z]{2,})/gi, '@')
+    .replace(/\[\s*(?:@|at)\s*\]|\(\s*(?:@|at)\s*\)/gi, '@')
     .replace(/\[\s*\/\s*\]/g, '/')
     .trim();
 }
@@ -360,6 +369,22 @@ const IPV6_SCAN = /\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[0-9a-z]+)?\b/gi;
 const DOMAIN_SCAN = /\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,63})+\b/gi;
 
 /**
+ * A URL at the end of a sentence, or in quotes or brackets, is followed by a mark
+ * that belongs to the text: "see https://evil.com/login." With it, the same address
+ * would not match itself on another case.
+ */
+function withoutTrailingPunctuation(url: string): string {
+  let end = url.length;
+  for (; end > 0; end -= 1) {
+    const last = url.charAt(end - 1);
+    const unopened =
+      (last === ']' && !url.includes('[')) || (last === '}' && !url.includes('{'));
+    if (!unopened && !'.,;:!?…”’»'.includes(last)) break;
+  }
+  return url.slice(0, end);
+}
+
+/**
  * Pulls indicators out of a block of pasted text — a mail header, a SIEM row,
  * a chat message. Deliberately ordered: URLs and e-mails are consumed first so
  * their hosts are not also reported as bare domains.
@@ -367,7 +392,7 @@ const DOMAIN_SCAN = /\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]{2,63})
  * Deduplicated by (type, normalized value).
  */
 export function extractObservables(text: string): ExtractedObservable[] {
-  let working = refang(text);
+  let working = refangText(text);
   const found = new Map<string, ExtractedObservable>();
 
   const take = (pattern: RegExp, resolve: (raw: string) => ExtractedObservable | null) => {
@@ -383,8 +408,9 @@ export function extractObservables(text: string): ExtractedObservable[] {
   };
 
   take(URL_SCAN, (raw) => {
-    const normalized = normalizeUrl(raw);
-    return normalized ? { type: ObservableType.URL, value: raw, normalized } : null;
+    const value = withoutTrailingPunctuation(raw);
+    const normalized = normalizeUrl(value);
+    return normalized ? { type: ObservableType.URL, value, normalized } : null;
   });
 
   take(EMAIL_SCAN, (raw) => {
