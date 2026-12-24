@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth-store';
@@ -35,7 +36,8 @@ export function ChangePasswordPage() {
     setBusy(true);
     try {
       await api.post('/auth/change-password', { currentPassword, newPassword });
-      clearSession();
+      // The guard on this route redirects too, without the message: let it go first.
+      flushSync(() => clearSession());
       navigate('/login', { replace: true, state: { passwordChanged: true } });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.detail : 'Could not reach the server.');
@@ -52,6 +54,7 @@ export function ChangePasswordPage() {
           ? 'This account still uses a temporary password. Choose a new one to continue.'
           : 'Pick a new password for your account.'
       }
+      settled
       footer="All other sessions are signed out when the password changes."
     >
       <form onSubmit={onSubmit} className="space-y-5">

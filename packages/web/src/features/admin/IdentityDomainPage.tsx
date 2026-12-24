@@ -9,6 +9,7 @@ import {
   OutboundMailSettingsCard,
   OutboundMailStatusCard,
 } from './OutboundMailCards';
+import { TeamsSettingsCard } from './TeamsSettingsCard';
 
 interface DomainPolicyView {
   domain: string | null;
@@ -398,6 +399,7 @@ export function IdentityDomainPage() {
             </Card>
           )}
           <OutboundMailSettingsCard />
+          <TeamsSettingsCard />
         </div>
 
         <div className="space-y-5">

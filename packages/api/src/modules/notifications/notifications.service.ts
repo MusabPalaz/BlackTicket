@@ -1,7 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { MailTemplate } from '@black-ticket/shared';
+import type { MailTemplate, Tlp } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
+import { outboundBody } from './outbound-body';
 
 export interface NotificationInput {
   type: string;
@@ -22,6 +23,8 @@ export interface NotificationInput {
    * into mail is how a product teaches people to filter it away.
    */
   email?: MailTemplate;
+  /** The case's TLP, for a notification about one; it limits what the e-mail says. */
+  tlp?: Tlp;
 }
 
 @Injectable()
@@ -93,7 +96,7 @@ export class NotificationsService {
         to: user.email,
         fullName: user.fullName,
         title: input.title,
-        body: input.body,
+        body: outboundBody(input.body ?? '', input.tlp),
         link: input.link ?? null,
       });
     } catch (error) {

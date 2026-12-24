@@ -390,7 +390,7 @@ function MailEditor({ current, onSaved }: { current: MailSettingsView; onSaved: 
           <p className="min-w-0 flex-1 text-sm text-[var(--color-content-muted)]">
             {current.enabled
               ? 'Queued messages stop going out. Nothing already sent is affected.'
-              : 'Case assignments and SLA breaches start reaching people by e-mail as well as in the app.'}
+              : 'Assignments, mentions, reminders and SLA breaches start reaching people by e-mail as well as in the app.'}
           </p>
           <Button
             variant={current.enabled ? 'secondary' : 'primary'}
@@ -443,10 +443,16 @@ export function OutboundMailDocsCard() {
         </p>
         <p>
           What triggers one: a case being{' '}
-          <span className="text-[var(--color-content)]">assigned to somebody else</span>, and a case
-          <span className="text-[var(--color-content)]"> breaching its SLA</span>. Both also appear
-          in the notification bell; the e-mail is for when nobody is at the screen. Claiming a case
-          yourself sends nothing — you already know.
+          <span className="text-[var(--color-content)]">assigned to somebody else</span>, a person
+          being <span className="text-[var(--color-content)]">mentioned in a note</span>, the
+          reminder on a case <span className="text-[var(--color-content)]">put on hold</span>, and a
+          case <span className="text-[var(--color-content)]">breaching its SLA</span>. All of them
+          also appear in the notification bell; the e-mail is for when nobody is at the screen.
+          Claiming a case yourself sends nothing — you already know.
+        </p>
+        <p>
+          For a TLP:RED case the message gives only the case number; its title and severity are read
+          in the application.
         </p>
         <p>
           Nothing about passwords or two-factor is ever sent. Those belong to whoever authenticates

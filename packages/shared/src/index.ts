@@ -6,6 +6,8 @@ export * from './identity';
 export * from './auth-policy';
 export * from './api-keys';
 export * from './mail';
+export * from './mentions';
+export * from './teams';
 export * from './retention';
 export * from './sla-monitoring';
 export * from './case-number';

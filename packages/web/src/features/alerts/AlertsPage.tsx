@@ -23,6 +23,7 @@ import {
 import { IconAlerts, IconChevronRight, IconClose, IconSearch } from '@/components/icons';
 import { SeverityChip, formatDateTime } from '@/components/case-bits';
 import type { CaseRecord, Paginated } from '@/features/cases/types';
+import { AlertMatches, IndicatorSightings } from './AlertMatches';
 import type { AlertRecord } from './types';
 
 const STATUS_TONE: Record<string, 'accent' | 'warn' | 'good' | 'neutral'> = {
@@ -191,7 +192,7 @@ export function AlertsPage() {
                 if (event.key === 'Enter')
                   setParam('q', (event.target as HTMLInputElement).value.trim());
               }}
-              placeholder="Search title or source id, then press Enter…"
+              placeholder="Search title, source id or indicator, then press Enter…"
               className="pl-8"
             />
           </div>
@@ -433,6 +434,20 @@ export function AlertsPage() {
                 </div>
               </div>
 
+              <AlertMatches
+                radar={alert.radar}
+                onMerge={
+                  canTriage
+                    ? (caseId) => mergeAlert.mutate({ id: alert.id, caseId })
+                    : undefined
+                }
+                mergingInto={
+                  mergeAlert.isPending && mergeAlert.variables.id === alert.id
+                    ? mergeAlert.variables.caseId
+                    : null
+                }
+              />
+
               {isOpen && (
                 <div
                   id={detailsId}
@@ -458,6 +473,11 @@ export function AlertsPage() {
                                 {observable.value}
                               </span>
                             </IndicatorLookup>
+                            <IndicatorSightings
+                              radar={alert.radar}
+                              type={observable.type}
+                              value={observable.value}
+                            />
                           </li>
                         ))}
                       </ul>

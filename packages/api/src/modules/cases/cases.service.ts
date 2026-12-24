@@ -19,11 +19,13 @@ import {
   formatCaseNumber,
   MailTemplate,
   type Role,
+  TeamsEvent,
 } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TagsService } from './tags.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import { PlaybooksService } from './playbooks.service';
 import { ObservablesService } from '../observables/observables.service';
 import { assertAssignable } from './assignable';
@@ -31,6 +33,7 @@ import { caseNumberFromSearch } from './case-search';
 import { slaBreachedWhere } from './sla-breach';
 import type {
   AssignCaseDto,
+  ChangeStatusDto,
   CreateCaseDto,
   ListCasesQueryDto,
   UpdateCaseDto,
@@ -47,8 +50,11 @@ const CASE_DETAIL_INCLUDE = {
   reporter: { select: { id: true, username: true, fullName: true } },
   assignee: { select: { id: true, username: true, fullName: true } },
   mitre: { include: { technique: true } },
-  _count: { select: { tasks: true, observables: true } },
+  _count: { select: { tasks: true, observables: true, notes: true } },
 } satisfies Prisma.CaseInclude;
+
+/** For every way out of PENDING, so a reason never outlives the wait it explains. */
+const NOT_ON_HOLD = { holdReason: null, holdUntil: null, holdReminderSentAt: null };
 
 type CaseWithRelations = Prisma.CaseGetPayload<{ include: typeof CASE_DETAIL_INCLUDE }>;
 
@@ -61,6 +67,7 @@ export class CasesService {
     private readonly playbooks: PlaybooksService,
     private readonly notifications: NotificationsService,
     private readonly observables: ObservablesService,
+    private readonly teams: TeamsService,
   ) {}
 
   // ---------------------------------------------------------------- helpers
@@ -91,6 +98,8 @@ export class CasesService {
       slaDueAt: row.slaDueAt?.toISOString() ?? null,
       slaFirstResponseDueAt: row.slaFirstResponseDueAt?.toISOString() ?? null,
       slaBreached: row.slaBreached,
+      holdReason: row.holdReason,
+      holdUntil: row.holdUntil?.toISOString() ?? null,
       summary: row.summary,
       tags: row.tags,
       mitre: row.mitre.map((entry) => ({
@@ -101,6 +110,7 @@ export class CasesService {
       })),
       taskCount: row._count.tasks,
       observableCount: row._count.observables,
+      noteCount: row._count.notes,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -353,6 +363,15 @@ export class CasesService {
       metadata: { reference: formatCaseNumber(created.number, created.createdAt) },
     });
 
+    if (created.severity === Severity.HIGH || created.severity === Severity.CRITICAL) {
+      await this.teams.post(TeamsEvent.CASE_OPENED, {
+        title: `${formatCaseNumber(created.number, created.createdAt)} was opened`,
+        body: `${created.severity} · ${created.title}`,
+        link: `/cases/${created.id}`,
+        tlp: created.tlp as Tlp,
+      });
+    }
+
     await this.tags.register(created.tags);
 
     // The checklist that matches these tags is attached straight away, so the
@@ -542,13 +561,15 @@ export class CasesService {
         body: `${updated.severity} · ${updated.title}`,
         link: `/cases/${id}`,
         email: MailTemplate.CASE_ASSIGNED,
+        tlp: updated.tlp as Tlp,
       });
     }
 
     return CasesService.serialize(updated);
   }
 
-  async changeStatus(id: string, status: CaseStatus, actor: ActorContext) {
+  async changeStatus(id: string, dto: ChangeStatusDto, actor: ActorContext) {
+    const { status } = dto;
     const row = await this.loadOrThrow(id);
     this.assertCanAct(row, actor.user, Permission.CASE_UPDATE_OWN, Permission.CASE_UPDATE_ANY);
 
@@ -556,14 +577,18 @@ export class CasesService {
       throw new BadRequestException('Use the close endpoint, which records a resolution.');
     }
 
-    if (!canTransition(row.status as CaseStatus, status)) {
+    // A case already on hold may be held again, to change the reason or the date.
+    const stillOnHold = status === CaseStatus.PENDING && row.status === CaseStatus.PENDING;
+    if (!stillOnHold && !canTransition(row.status as CaseStatus, status)) {
       throw new BadRequestException(`Cannot move a case from ${row.status} to ${status}.`);
     }
+    const hold = status === CaseStatus.PENDING ? this.holdFrom(dto) : NOT_ON_HOLD;
 
     const updated = await this.prisma.case.update({
       where: { id },
       data: {
         status,
+        ...hold,
         ...(status === CaseStatus.IN_PROGRESS ? this.firstResponsePatch(row) : {}),
       },
       include: CASE_DETAIL_INCLUDE,
@@ -576,11 +601,31 @@ export class CasesService {
       actorId: actor.user.id,
       actorIp: actor.ip,
       actorUserAgent: actor.userAgent,
-      before: { status: row.status },
-      after: { status },
+      before: {
+        status: row.status,
+        holdReason: row.holdReason,
+        holdUntil: row.holdUntil?.toISOString() ?? null,
+      },
+      after: {
+        status,
+        holdReason: updated.holdReason,
+        holdUntil: updated.holdUntil?.toISOString() ?? null,
+      },
     });
 
     return CasesService.serialize(updated);
+  }
+
+  private holdFrom(dto: ChangeStatusDto) {
+    const holdReason = dto.holdReason?.trim();
+    if (!holdReason) {
+      throw new BadRequestException('Say what the case is waiting for before putting it on hold.');
+    }
+    const holdUntil = dto.holdUntil ? new Date(dto.holdUntil) : null;
+    if (holdUntil && holdUntil.getTime() <= Date.now()) {
+      throw new BadRequestException('The reminder has to be in the future.');
+    }
+    return { holdReason, holdUntil, holdReminderSentAt: null };
   }
 
   async close(id: string, resolution: CaseResolution, summary: string, actor: ActorContext) {
@@ -599,6 +644,7 @@ export class CasesService {
       where: { id },
       data: {
         status: CaseStatus.CLOSED,
+        ...NOT_ON_HOLD,
         resolution,
         summary: summary.trim(),
         resolvedAt: row.resolvedAt ?? now,
@@ -721,7 +767,7 @@ export class CasesService {
   async timeline(id: string) {
     await this.loadOrThrow(id);
 
-    const [auditEntries, taskLogs, tasks] = await Promise.all([
+    const [auditEntries, taskLogs, tasks, caseNotes] = await Promise.all([
       this.prisma.auditLog.findMany({
         where: { entityType: 'Case', entityId: id },
         include: { actor: { select: { id: true, username: true, fullName: true } } },
@@ -742,6 +788,15 @@ export class CasesService {
         include: { createdBy: { select: { id: true, username: true, fullName: true } } },
         orderBy: { createdAt: 'asc' },
         take: 200,
+      }),
+      this.prisma.caseNote.findMany({
+        where: { caseId: id },
+        select: {
+          createdAt: true,
+          author: { select: { id: true, username: true, fullName: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
       }),
     ]);
 
@@ -772,6 +827,13 @@ export class CasesService {
         title: log.task.title,
         // Deliberately no body: the timeline says that an answer was written
         // and by whom; the answer itself lives on the task, in one place.
+      })),
+      // Without the text, for the same reason: it is on the Notes tab.
+      ...caseNotes.map((note) => ({
+        kind: 'note' as const,
+        at: note.createdAt.toISOString(),
+        action: 'CASE_NOTE',
+        actor: note.author,
       })),
     ];
 

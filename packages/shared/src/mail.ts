@@ -80,6 +80,8 @@ export const MailTemplate = {
   CASE_ASSIGNED: 'case-assigned',
   SLA_BREACH: 'sla-breach',
   ALERT_BACKLOG: 'alert-backlog',
+  CASE_MENTION: 'case-mention',
+  CASE_HOLD_DUE: 'case-hold-due',
   TEST: 'test',
 } as const;
 export type MailTemplate = (typeof MailTemplate)[keyof typeof MailTemplate];

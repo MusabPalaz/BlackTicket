@@ -5,6 +5,7 @@ import {
   AuditAction,
   CaseStatus,
   Severity,
+  TeamsEvent,
   formatCaseNumber,
 } from '@black-ticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -12,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import { CasesService, type ActorContext } from '../cases/cases.service';
 import { ObservablesService } from '../observables/observables.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { TeamsService } from '../teams/teams.service';
 import type {
   IgnoreAlertDto,
   ImportAlertDto,
@@ -20,6 +22,7 @@ import type {
   RestoreAlertDto,
 } from './dto/alert.dto';
 import type { ObservableInputDto } from '../observables/dto/observable.dto';
+import { indicatorSearchTerm, indicatorText } from './indicator-text';
 
 @Injectable()
 export class AlertsService {
@@ -31,6 +34,7 @@ export class AlertsService {
     private readonly cases: CasesService,
     private readonly observables: ObservablesService,
     private readonly notifications: NotificationsService,
+    private readonly teams: TeamsService,
   ) {}
 
   private static serialize(row: Prisma.AlertGetPayload<{ include: { category: true; case: { select: { id: true; number: true; title: true; createdAt: true } } } }>) {
@@ -103,6 +107,7 @@ export class AlertsService {
         categoryId: category?.id ?? null,
         rawPayload: (dto.raw ?? {}) as Prisma.InputJsonValue,
         observables: (dto.observables ?? []) as unknown as Prisma.InputJsonValue,
+        indicatorText: indicatorText(dto.observables ?? []),
         mitre: knownTechniques.map((technique) => technique.id),
         occurredAt: dto.occurredAt ? new Date(dto.occurredAt) : new Date(),
         apiKeyId: apiKey.id,
@@ -154,6 +159,7 @@ export class AlertsService {
             OR: [
               { title: { contains: query.q, mode: 'insensitive' } },
               { externalId: { contains: query.q, mode: 'insensitive' } },
+              { indicatorText: { contains: indicatorSearchTerm(query.q) } },
             ],
           }
         : {}),
@@ -176,7 +182,7 @@ export class AlertsService {
     ]);
 
     return {
-      items: rows.map(AlertsService.serialize),
+      items: await this.withRadar(rows),
       total,
       page,
       size,
@@ -200,7 +206,26 @@ export class AlertsService {
       include: { category: true, case: { select: { id: true, number: true, title: true, createdAt: true } } },
     });
     if (!row) throw new NotFoundException('Alert not found');
-    return AlertsService.serialize(row);
+    const [alert] = await this.withRadar([row]);
+    return alert!;
+  }
+
+  /**
+   * Adds what the team already knows about each alert's indicators, by the same
+   * rules as the Case Radar: an open case sharing one is where the alert probably
+   * belongs. Not for an alert that is on a case already — it would find that one.
+   */
+  private async withRadar(rows: Parameters<typeof AlertsService.serialize>[0][]) {
+    const radars = await this.observables.radarForEach(
+      rows.map((row) => (row.status === AlertStatus.IMPORTED ? [] : this.observablesOf(row))),
+    );
+    return rows.map((row, index) => ({
+      ...AlertsService.serialize(row),
+      radar: {
+        indicators: radars[index]!.indicators.filter((indicator) => indicator.sightings > 0),
+        openCases: radars[index]!.openCases,
+      },
+    }));
   }
 
   private observablesOf(alert: { observables: Prisma.JsonValue }): ObservableInputDto[] {
@@ -424,15 +449,16 @@ export class AlertsService {
       select: { id: true },
     });
 
-    await this.notifications.createMany(
+    const message = {
+      title: `${pending} alerts waiting in the queue`,
+      body: 'The alert queue has grown past the review threshold.',
+      link: '/alerts',
+    };
+    const told = await this.notifications.createMany(
       recipients.map((recipient) => recipient.id),
-      {
-        type: 'ALERT_BACKLOG',
-        title: `${pending} alerts waiting in the queue`,
-        body: 'The alert queue has grown past the review threshold.',
-        link: '/alerts',
-        dedupeWindowMinutes: 60,
-      },
+      { ...message, type: 'ALERT_BACKLOG', dedupeWindowMinutes: 60 },
     );
+    // The sweep asks every minute; the channel hears it as often as the leads do.
+    if (told > 0) await this.teams.post(TeamsEvent.ALERT_BACKLOG, message);
   }
 }

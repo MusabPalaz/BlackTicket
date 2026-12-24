@@ -202,6 +202,7 @@ model User {
   assignedTasks    CaseTask[]        @relation("TaskAssignee")
   createdTasks     CaseTask[]        @relation("TaskCreator")
   taskLogs         TaskLog[]
+  caseNotes        CaseNote[]
   addedObservables CaseObservable[]
   createdLinks     CaseLink[]
   auditLogs        AuditLog[]
@@ -429,6 +430,12 @@ model Case {
   slaFirstResponseDueAt DateTime?
   slaBreached           Boolean   @default(false)
 
+  /// Why the case is waiting, while it is PENDING; cleared when work resumes.
+  holdReason         String?
+  /// When to remind somebody about it; optional.
+  holdUntil          DateTime?
+  holdReminderSentAt DateTime?
+
   /// Closing summary — required when a case moves to CLOSED.
   summary String?
   tags    String[] @default([])
@@ -438,6 +445,7 @@ model Case {
   deletedAt DateTime?
 
   tasks         CaseTask[]
+  notes         CaseNote[]
   observables   CaseObservable[]
   mitre         CaseMitre[]
   outgoingLinks CaseLink[]       @relation("LinkSource")
@@ -449,6 +457,7 @@ model Case {
   @@index([reporterId])
   @@index([categoryId])
   @@index([slaDueAt])
+  @@index([status, holdUntil])
   @@index([tags], type: Gin)
   @@map("case")
 }
@@ -489,6 +498,20 @@ model CaseTask {
 }
 
 /// The analyst's working notes on a task — the investigation trail.
+/// A note on the case itself. Append-only, like the answers on its tasks.
+model CaseNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  caseId    String   @db.Uuid
+  case      Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId  String   @db.Uuid
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([caseId, createdAt])
+  @@map("case_note")
+}
+
 model TaskLog {
   id        String   @id @default(uuid()) @db.Uuid
   taskId    String   @db.Uuid
@@ -647,6 +670,8 @@ model Alert {
   rawPayload  Json
   /// Parsed observables, materialized into real rows only on import.
   observables Json     @default("[]")
+  /// The indicators' normalised values, one per line, for the queue's search.
+  indicatorText String @default("")
   mitre       String[] @default([])
 
   status AlertStatus @default(NEW)

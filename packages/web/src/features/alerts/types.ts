@@ -1,4 +1,5 @@
 import type { AlertStatus, ObservableType, Severity } from '@black-ticket/shared';
+import type { RadarResponse } from '@/features/cases/CaseRadar';
 
 export interface AlertRecord {
   id: string;
@@ -13,6 +14,8 @@ export interface AlertRecord {
   mitre: string[];
   raw: unknown;
   case: { id: string; reference: string; title: string } | null;
+  /** The indicators seen on a case before, and the open cases they are on. */
+  radar: RadarResponse;
   occurredAt: string;
   receivedAt: string;
 }

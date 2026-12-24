@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * Regenerates the digit grid the sign-in screen draws the emblem from.
+ *
+ *   node design/brand/build-emblem.mjs
+ *
+ * The master lockup is itself made of zeros and ones, so the emblem is shipped
+ * as a grid of strengths rather than as a picture: a few kilobytes, sharp at any
+ * size, and every digit can move on its own. No dependency and no ffmpeg — the
+ * PNG is unpacked here, which is little work for a file whose format is known.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
+
+/** The emblem inside the master, without the wordmark below it. */
+const CROP = { left: 104, top: 640, width: 2300, height: 1100 };
+const COLUMNS = 184;
+const ROWS = 63;
+/** Mean brightness, 0–255, under which a cell is background. */
+const FLOOR = 15;
+
+const file = (path) => new URL(path, import.meta.url);
+
+function readPng(bytes) {
+  let header;
+  const data = [];
+  for (let at = 8; at < bytes.length;) {
+    const length = bytes.readUInt32BE(at);
+    const type = bytes.toString('latin1', at + 4, at + 8);
+    const body = bytes.subarray(at + 8, at + 8 + length);
+    if (type === 'IHDR') header = body;
+    if (type === 'IDAT') data.push(body);
+    at += length + 12;
+  }
+
+  const width = header.readUInt32BE(0);
+  const height = header.readUInt32BE(4);
+  const [depth, colour, , , interlace] = header.subarray(8);
+  if (depth !== 8 || colour !== 6 || interlace !== 0) {
+    throw new Error('Expected an 8-bit RGBA PNG without interlacing.');
+  }
+
+  const stride = width * 4;
+  const raw = inflateSync(Buffer.concat(data));
+  const pixels = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= 4 ? pixels[y * stride + x - 4] : 0;
+      const up = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const corner = x >= 4 && y > 0 ? pixels[(y - 1) * stride + x - 4] : 0;
+      let guess = 0;
+      if (filter === 1) guess = left;
+      else if (filter === 2) guess = up;
+      else if (filter === 3) guess = (left + up) >> 1;
+      else if (filter === 4) {
+        const p = left + up - corner;
+        const [a, b, c] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - corner)];
+        guess = a <= b && a <= c ? left : b <= c ? up : corner;
+      }
+      pixels[y * stride + x] = raw[y * (stride + 1) + 1 + x] + guess;
+    }
+  }
+  return { width, pixels };
+}
+
+const { width, pixels } = readPng(readFileSync(file('./logo-full.master.png')));
+
+const mean = (column, row) => {
+  const x0 = CROP.left + Math.floor((column * CROP.width) / COLUMNS);
+  const x1 = CROP.left + Math.floor(((column + 1) * CROP.width) / COLUMNS);
+  const y0 = CROP.top + Math.floor((row * CROP.height) / ROWS);
+  const y1 = CROP.top + Math.floor(((row + 1) * CROP.height) / ROWS);
+  let sum = 0;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const at = (y * width + x) * 4;
+      sum += Math.max(pixels[at], pixels[at + 1], pixels[at + 2]);
+    }
+  }
+  return sum / ((x1 - x0) * (y1 - y0));
+};
+
+const cells = Array.from({ length: ROWS }, (_, row) =>
+  Array.from({ length: COLUMNS }, (_, column) => mean(column, row)),
+);
+const peak = cells.flat().sort((a, b) => b - a)[Math.floor(COLUMNS * ROWS * 0.02)];
+
+/*
+ * The upper left wing ends blunt in the render. On the sign-in screen that is the
+ * tip nearest the form, so it is drawn out to a point: the wing's upper edge is
+ * carried on to TIP, and the lower edge runs from there to meet the feathers.
+ */
+const TIP = { column: 2, row: 1.2 };
+const UPPER_SLOPE = 0.345;
+const LOWER_SLOPE = 0.64;
+const TIP_COLUMNS = 27;
+
+for (let column = 0; column < TIP_COLUMNS; column += 1) {
+  const upper = TIP.row + (column - TIP.column) * UPPER_SLOPE;
+  const lower = TIP.row + (column - TIP.column) * LOWER_SLOPE;
+  for (let row = 0; row < 18; row += 1) {
+    const inside = column >= TIP.column && row >= Math.floor(upper) && row <= lower;
+    if (!inside) cells[row][column] = 0;
+    // New cells vary the way the render's own do, but the same on every run.
+    else if (cells[row][column] < FLOOR) {
+      cells[row][column] = peak * (0.5 + (((column * 7 + row * 13) % 10) / 10) * 0.4);
+    }
+  }
+}
+
+/* The render has dust floating around the mark; a cell on its own is dust. */
+const neighbours = (row, column) => {
+  let count = 0;
+  for (let y = row - 1; y <= row + 1; y += 1) {
+    for (let x = column - 1; x <= column + 1; x += 1) {
+      if ((y !== row || x !== column) && (cells[y]?.[x] ?? 0) >= FLOOR) count += 1;
+    }
+  }
+  return count;
+};
+
+const rows = cells.map((line, row) =>
+  line
+    .map((value, column) => {
+      if (value < FLOOR || neighbours(row, column) < 2) return '.';
+      return String(Math.max(1, Math.min(9, Math.round((value / peak) * 9))));
+    })
+    .join(''),
+);
+
+writeFileSync(
+  file('../../packages/web/src/components/brand/emblem-grid.ts'),
+  `/** Generated by design/brand/build-emblem.mjs — edit that, not this. */
+export const EMBLEM_ASPECT = ${(CROP.width / CROP.height).toFixed(4)};
+
+/** One character per digit of the emblem: its strength from 1 to 9, or a dot for none. */
+export const EMBLEM_GRID = [
+${rows.map((row) => `  '${row}',`).join('\n')}
+];
+`,
+);
+console.log(`${rows.join('').replaceAll('.', '').length} digits in ${COLUMNS}×${ROWS} cells`);

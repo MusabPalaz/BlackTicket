@@ -132,6 +132,24 @@ export class ChangeStatusDto {
   @ApiProperty({ enum: [CaseStatus.NEW, CaseStatus.IN_PROGRESS, CaseStatus.PENDING] })
   @IsEnum(CaseStatus)
   status!: CaseStatus;
+
+  @ApiPropertyOptional({ description: 'What the case waits for — required for PENDING' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  holdReason?: string;
+
+  @ApiPropertyOptional({ description: 'PENDING only: when to remind the assignee' })
+  @IsOptional()
+  @IsDateString()
+  holdUntil?: string;
+}
+
+export class CreateCaseNoteDto {
+  @ApiProperty({ description: 'What was done or is being waited for; @username notifies them' })
+  @IsString()
+  @Length(1, 10_000)
+  body!: string;
 }
 
 export class CloseCaseDto {

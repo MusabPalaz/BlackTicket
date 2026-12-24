@@ -20,6 +20,7 @@ import {
   formatRelativeDeadline,
 } from '@/components/case-bits';
 import { CaseOverviewTab } from './CaseOverviewTab';
+import { CaseNotesTab } from './CaseNotesTab';
 import { CaseTasksTab } from './CaseTasksTab';
 import { CaseTimelineTab } from './CaseTimelineTab';
 import { CaseObservablesTab } from './CaseObservablesTab';
@@ -28,7 +29,15 @@ import { CaseAttackMapTab } from './CaseAttackMapTab';
 import { useConfirm } from '@/components/ConfirmDialog';
 import type { CaseRecord, PersonRef } from './types';
 
-type Tab = 'overview' | 'tasks' | 'observables' | 'related' | 'attack' | 'timeline';
+type Tab = 'overview' | 'notes' | 'tasks' | 'observables' | 'related' | 'attack' | 'timeline';
+
+/** A future time as a `datetime-local` field takes it; a reminder already past is left out. */
+function toLocalInput(iso: string | null): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (at.getTime() <= Date.now()) return '';
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
 
 export function CaseWorkspacePage() {
   const { id = '' } = useParams();
@@ -91,6 +100,16 @@ export function CaseWorkspacePage() {
     onError: fail,
   });
 
+  // Runs from its dialog, like closing: a refusal shows there and nothing is retyped.
+  const hold = useMutation({
+    mutationFn: (body: { holdReason: string; holdUntil?: string }) =>
+      api.post(`/cases/${id}/status`, { status: CaseStatus.PENDING, ...body }),
+    onSuccess: () => {
+      setError(null);
+      refresh();
+    },
+  });
+
   // Runs from its dialog, which shows a refusal itself and keeps the summary.
   const close = useMutation({
     mutationFn: (body: { resolution: CaseResolution; summary: string }) =>
@@ -141,6 +160,38 @@ export function CaseWorkspacePage() {
   );
   const sla = formatRelativeDeadline(record.slaDueAt, isClosed);
 
+  function askHold() {
+    const onHold = record.status === CaseStatus.PENDING;
+    void confirm({
+      title: onHold ? `Change the hold on ${record.reference}` : `Put ${record.reference} on hold?`,
+      body: <p>The SLA clock keeps running while a case is on hold.</p>,
+      confirmLabel: onHold ? 'Save' : 'Put on hold',
+      tone: 'primary',
+      fields: [
+        {
+          name: 'reason',
+          label: 'Waiting for',
+          placeholder: 'e.g. Firewall logs from the network team',
+          required: true,
+          maxLength: 500,
+          defaultValue: record.holdReason ?? '',
+        },
+        {
+          name: 'until',
+          label: 'Remind on (optional)',
+          kind: 'datetime',
+          hint: 'The assignee is notified then, if the case is still on hold.',
+          defaultValue: toLocalInput(record.holdUntil),
+        },
+      ],
+      onConfirm: ({ reason, until }) =>
+        hold.mutateAsync({
+          holdReason: reason ?? '',
+          ...(until ? { holdUntil: new Date(until).toISOString() } : {}),
+        }),
+    });
+  }
+
   return (
     <div className="space-y-4 p-8">
       <nav className="text-xs text-[var(--color-content-muted)]">
@@ -177,7 +228,9 @@ export function CaseWorkspacePage() {
               key={status}
               variant="secondary"
               disabled={!canEdit || changeStatus.isPending}
-              onClick={() => changeStatus.mutate(status)}
+              onClick={() =>
+                status === CaseStatus.PENDING ? askHold() : changeStatus.mutate(status)
+              }
             >
               {status === CaseStatus.PENDING ? 'Put on hold' : 'Start work'}
             </Button>
@@ -266,6 +319,24 @@ export function CaseWorkspacePage() {
 
       {error && <Alert>{error}</Alert>}
 
+      {record.status === CaseStatus.PENDING && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--color-severity-medium)]/50 bg-[var(--color-severity-medium)]/8 p-3">
+          <p className="min-w-0 flex-1 basis-72 text-sm break-words">
+            <span className="font-medium text-[var(--color-severity-medium)]">On hold</span>{' '}
+            {record.holdReason ?? 'No reason was given.'}
+            <span className="text-[var(--color-content-muted)]">
+              {' '}
+              · {record.holdUntil ? `reminder ${formatDateTime(record.holdUntil)}` : 'no reminder'}
+            </span>
+          </p>
+          {canEdit && (
+            <Button variant="secondary" size="sm" onClick={askHold}>
+              Change
+            </Button>
+          )}
+        </div>
+      )}
+
       {isClosed && record.summary && (
         <Card title={`Closing Summary — ${record.resolution?.replace('_', ' ')}`}>
           <p className="text-sm whitespace-pre-wrap">{record.summary}</p>
@@ -278,10 +349,11 @@ export function CaseWorkspacePage() {
         </Card>
       )}
 
-      <div className="flex items-center gap-1 border-b border-[var(--color-border-subtle)]">
+      <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--color-border-subtle)]">
         {(
           [
             ['overview', 'Overview'],
+            ['notes', `Notes (${record.noteCount})`],
             ['tasks', `Tasks (${record.taskCount})`],
             ['observables', `Observables (${record.observableCount})`],
             ['related', `Related cases (${record.relatedCount ?? 0})`],
@@ -293,7 +365,7 @@ export function CaseWorkspacePage() {
             key={key}
             onClick={() => setTab(key)}
             className={cx(
-              '-mb-px border-b-2 px-4 py-2 text-sm',
+              '-mb-px shrink-0 border-b-2 px-4 py-2 text-sm whitespace-nowrap',
               tab === key
                 ? 'border-[var(--color-accent)] text-[var(--color-content)]'
                 : 'border-transparent text-[var(--color-content-muted)] hover:text-[var(--color-content)]',
@@ -312,6 +384,14 @@ export function CaseWorkspacePage() {
           people={people.data?.items ?? []}
           onAssign={(userId) => assign.mutate(userId)}
           onSaved={refresh}
+        />
+      )}
+      {tab === 'notes' && (
+        <CaseNotesTab
+          caseId={record.id}
+          readOnly={isClosed}
+          people={people.data?.items ?? []}
+          onChanged={refresh}
         />
       )}
       {tab === 'tasks' && (
